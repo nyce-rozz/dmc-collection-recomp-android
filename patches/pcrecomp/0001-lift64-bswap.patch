@@ -1,0 +1,16 @@
+lift64_cpu: traduz bswap r32/r64 (DMC3 HD tem 18 sites; antes caíam em RECOMP_TODO).
+--- a/tools/lift/lift64_cpu.py	2026-12-30 09:09:10.335582960 +0000
++++ b/tools/lift/lift64_cpu.py	2026-12-30 09:10:09.289790048 +0000
+@@ -1162,6 +1162,12 @@
+         if m == 'not':
+             d = ops[0]
+             return [self.dst_write(insn, d, '(~(%s))' % self._read_dst(insn, d))]
++        if m == 'bswap':
++            # No flags. A 32-bit bswap zero-extends like any 32-bit write.
++            d = ops[0]
++            fn = '__builtin_bswap64' if d.size == 8 else '__builtin_bswap32'
++            cast = 'uint64_t' if d.size == 8 else 'uint32_t'
++            return [self.dst_write(insn, d, '%s((%s)%s)' % (fn, cast, self._read_dst(insn, d)))]
+ 
+         if m in ('shl', 'sal', 'shr', 'sar'):
+             d = ops[0]

@@ -1,0 +1,15 @@
+lift64_cpu: int 0x29 (__fastfail) vira rt_fastfail(c, ecx); xgetbv vira do_xgetbv(c) (antes RECOMP_TODO).
+--- a/tools/lift/lift64_cpu.py	2026-12-30 09:10:09.298720386 +0000
++++ b/tools/lift/lift64_cpu.py	2026-12-30 09:10:09.308709804 +0000
+@@ -1494,6 +1494,11 @@
+             return ['c->cf = !c->cf;']
+         if m == 'cpuid':
+             return ['do_cpuid(c);']
++        if m == 'xgetbv':
++            return ['do_xgetbv(c);']
++        if m == 'int' and len(ops) == 1 and ops[0].type == X86_OP_IMM and ops[0].imm == 0x29:
++            # __fastfail(code): the code is in ecx. Never returns.
++            return ['rt_fastfail(c, R32(c->rcx)); return;']
+         if m == 'xlatb':
+             return ['SET8L(c->rax, rd8(c->rbx + R8L(c->rax)));']
+ 
