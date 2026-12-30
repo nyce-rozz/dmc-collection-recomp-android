@@ -18,5 +18,14 @@ t() { # nome, código esperado, linha esperada, args...
 t tri_draws_red 0 "PIXEL 255,0,0,255" --frames 3
 t tri_survives_resize 0 "PIXEL 255,0,0,255" --frames 30 --resize-at 10
 t tri_skips_when_check_fails 1 "RESULT TRI_SKIPPED_REQS" --frames 3 --force-missing nullDescriptor
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+tf() { # nome, cond (shell), args...
+  local name=$1 cond=$2; shift 2; total=$((total+1))
+  out="$(run "$@")"; rc=$?
+  if eval "$cond"; then echo "PASS $name"; pass=$((pass+1)); else echo "FAIL $name (rc=$rc)"; echo "$out" | tail -6 | sed 's/^/    /'; fi
+}
+tf tri_report_final 'grep -q "\"tri_result\":\"TRI_OK\"" "$tmp/a.json" && grep -q "\"tri_pixel\":\[255,0,0,255\]" "$tmp/a.json" && grep -q "\"dxvk_pass\":true" "$tmp/a.json"' --frames 3 --report "$tmp/a.json"
+tf tri_report_survives_crash '[ "$rc" != 0 ] && grep -q "\"tri_result\":\"PENDING\"" "$tmp/b.json" && grep -q "\"device_name\":" "$tmp/b.json"' --frames 3 --report "$tmp/b.json" --crash-after-prerun
+tf tri_writes_dxvk_log '[ -s "$tmp/logs/tri_host_d3d11.log" ]' --frames 3 --log-dir "$tmp/logs"
 echo "$pass/$total passed"
 [ "$pass" = "$total" ]

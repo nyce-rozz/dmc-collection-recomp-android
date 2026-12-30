@@ -13,18 +13,21 @@
 #include <vector>
 
 #define TAG "dmc3diag"
-static const char *APP_VERSION = "0.1";
 
-static std::string json_escape(const char *s) {
-  std::string o;
-  for (; *s; s++) {
-    char c = *s;
-    if (c == '"' || c == '\\') { o += '\\'; o += c; }
-    else if (c == '\n') o += "\\n";
-    else if ((unsigned char)c < 0x20) { char t[8]; snprintf(t, sizeof t, "\\u%04x", c); o += t; }
-    else o += c;
-  }
-  return o;
+static std::string g_report_path;
+
+/* logcat corta linhas em ~4 KB: manda o JSON em pedaços */
+static void log_json(const char *json) {
+  size_t n = strlen(json);
+  for (size_t i = 0; i < n; i += 900)
+    __android_log_print(ANDROID_LOG_INFO, TAG, "json[%zu]: %.*s", i / 900, (int)(n - i < 900 ? n - i : 900), json + i);
+}
+
+/* Antes de tocar no DXVK: se o driver derrubar o processo, o relatório PENDING fica no disco. */
+static void on_prerun(const char *json, void *) {
+  static const uint8_t zero[4] = {0, 0, 0, 0};
+  log_json(json);
+  if (!g_report_path.empty()) tri_write_report(g_report_path.c_str(), json, "PENDING", zero, "");
 }
 
 static void share_report(const std::string &path) {
@@ -55,27 +58,23 @@ int main(int, char **) {
   SDL_Window *win = SDL_CreateWindow("DMC3 Diagnóstico", 0, 0, SDL_WINDOW_VULKAN | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_RESIZABLE);
   if (!win) { __android_log_print(ANDROID_LOG_ERROR, TAG, "SDL_CreateWindow: %s", SDL_GetError()); return 1; }
 
+  const char *dir = SDL_GetAndroidExternalStoragePath();
+  std::string path;
+  if (dir) {
+    path = std::string(dir) + "/relatorio.json";
+    g_report_path = path;
+    tri_set_dxvk_log_dir(dir); /* dmc3diag: DXVK grava *_d3d11.log / *_dxgi.log aqui */
+  }
+  tri_set_prerun_callback(on_prerun, nullptr);
+
   static char json[65536]; json[0] = 0;
   char log[8192] = "";
   uint8_t px[4] = {0, 0, 0, 0};
   TriResult r = tri_run_checked(win, 120, px, log, sizeof log, json, sizeof json);
   __android_log_print(ANDROID_LOG_INFO, TAG, "resultado %s pixel %u,%u,%u,%u\n%s", tri_result_name(r), px[0], px[1], px[2], px[3], log);
 
-  /* Junta os campos tri_* ao JSON do vkreport */
-  std::string rep(json);
-  if (rep.empty() || rep.back() != '}') rep = "{}";
-  char extra[512];
-  snprintf(extra, sizeof extra, "%s\"app_version\":\"%s\",\"tri_result\":\"%s\",\"tri_pixel\":[%u,%u,%u,%u],\"log\":\"",
-           rep.size() > 2 ? "," : "", APP_VERSION, tri_result_name(r), px[0], px[1], px[2], px[3]);
-  rep.insert(rep.size() - 1, std::string(extra) + json_escape(log) + "\"");
-
-  std::string path;
-  const char *dir = SDL_GetAndroidExternalStoragePath();
-  if (dir) {
-    path = std::string(dir) + "/relatorio.json";
-    if (FILE *f = fopen(path.c_str(), "wb")) { fwrite(rep.data(), 1, rep.size(), f); fclose(f); }
-    else path.clear();
-  }
+  if (r == TRI_SKIPPED_REQS) log_json(json); /* sem prerun neste caminho */
+  if (!path.empty() && tri_write_report(path.c_str(), json, tri_result_name(r), px, log) != 0) path.clear();
 
   /* Tela de resultado: renderer próprio do SDL, depois que o DXVK já liberou a janela */
   SDL_Renderer *ren = SDL_CreateRenderer(win, nullptr);

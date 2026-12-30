@@ -26,7 +26,12 @@ DMC3 para Vulkan? Ele não usa nenhum arquivo do jogo e não pede nenhuma permis
 
 1. O texto do relatório (o compartilhamento).
 2. Um print da tela de resultado.
-3. Se o app fechar sozinho antes da tela de texto: me diga em que momento fechou
+3. Os arquivos que o app grava em `Android/data/io.github.dmc3hdrecomp.diag/files/`
+   (abra pelo app Arquivos; alguns HyperOS só mostram essa pasta conectando no PC):
+   - `relatorio.json`: o relatório completo. Se o app fechar no meio, ele fica com
+     `"tri_result":"PENDING"`, mas a lista de recursos do driver já está lá.
+   - `*_d3d11.log` e `*_dxgi.log`: o log do próprio DXVK.
+4. Se o app fechar sozinho antes da tela de texto: me diga em que momento fechou
    (antes ou depois do triângulo). Se você tiver o `adb` no PC, rode
    `adb logcat -d | grep -iE "dmc3diag|dxvk|SDL|vulkan|DEBUG"` e me mande a saída.
 

@@ -7,10 +7,50 @@
 #include <cstdlib>
 #include <cstring>
 #include <cstdarg>
+#include <string>
+#include <sys/stat.h>
 
 static TriFrameCb g_cb = nullptr;
 static void *g_cb_ud = nullptr;
 static char g_force_missing[128] = "";
+static TriPreRunCb g_prerun = nullptr;
+static void *g_prerun_ud = nullptr;
+static std::string g_log_dir;
+static const char *APP_VERSION = "0.1";
+
+extern "C" void tri_set_prerun_callback(TriPreRunCb cb, void *ud) { g_prerun = cb; g_prerun_ud = ud; }
+extern "C" void tri_set_dxvk_log_dir(const char *dir) { g_log_dir = dir ? dir : ""; }
+
+static std::string json_escape(const char *s) {
+  std::string o;
+  for (; s && *s; s++) {
+    char c = *s;
+    if (c == '"' || c == '\\') { o += '\\'; o += c; }
+    else if (c == '\n') o += "\\n";
+    else if ((unsigned char)c < 0x20) { char t[8]; snprintf(t, sizeof t, "\\u%04x", c); o += t; }
+    else o += c;
+  }
+  return o;
+}
+
+extern "C" int tri_write_report(const char *path, const char *vk_json, const char *tri_result,
+                                const uint8_t px[4], const char *log) {
+  if (!path || !*path) return -1;
+  std::string rep(vk_json ? vk_json : "");
+  if (rep.empty() || rep.back() != '}') rep = "{}";
+  char extra[256];
+  snprintf(extra, sizeof extra, "%s\"app_version\":\"%s\",\"tri_result\":\"%s\",\"tri_pixel\":[%u,%u,%u,%u],\"log\":\"",
+           rep.size() > 2 ? "," : "", APP_VERSION, tri_result, px[0], px[1], px[2], px[3]);
+  rep.insert(rep.size() - 1, std::string(extra) + json_escape(log) + "\"");
+  std::string tmp = std::string(path) + ".tmp";
+  FILE *f = fopen(tmp.c_str(), "wb");
+  if (!f) return -1;
+  bool ok = fwrite(rep.data(), 1, rep.size(), f) == rep.size();
+  ok = (fflush(f) == 0) && ok;
+  ok = (fclose(f) == 0) && ok;
+  if (!ok || rename(tmp.c_str(), path) != 0) { remove(tmp.c_str()); return -1; }
+  return 0;
+}
 
 extern "C" void tri_set_frame_callback(TriFrameCb cb, void *ud) { g_cb = cb; g_cb_ud = ud; }
 extern "C" void tri_set_force_missing(const char *n) { snprintf(g_force_missing, sizeof g_force_missing, "%s", n ? n : ""); }
@@ -156,10 +196,17 @@ extern "C" TriResult tri_run_checked(SDL_Window *win, int frames, uint8_t out[4]
     for (size_t i = 0; i < caps.n_features; i++)
       if (!strcmp(caps.features[i].name, g_force_missing)) caps.features[i].supported = 0;
   VkrCheck chk = vkr_check_dxvk(&caps);
-  if (json && jsonlen) vkr_to_json(&caps, &chk, json, jsonlen);
+  static char local_json[65536];
+  if (!json || !jsonlen) { json = local_json; jsonlen = sizeof local_json; }
+  vkr_to_json(&caps, &chk, json, jsonlen);
   int pass = chk.pass;
   for (size_t i = 0; i < chk.n_missing; i++) logf(log, loglen, "falta: %s\n", chk.missing[i]);
   vkr_check_free(&chk); vkr_free(&caps);
   if (!pass) return TRI_SKIPPED_REQS;
+  if (!g_log_dir.empty()) {
+    mkdir(g_log_dir.c_str(), 0755);
+    setenv("DXVK_LOG_PATH", g_log_dir.c_str(), 1);
+  }
+  if (g_prerun) g_prerun(json, g_prerun_ud);
   return tri_run(win, frames, out, log, loglen);
 }
