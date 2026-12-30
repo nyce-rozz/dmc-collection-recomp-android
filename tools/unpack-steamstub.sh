@@ -28,4 +28,5 @@ cp "$root/game/original/dmc3.exe" "$tmp"; chmod u+w "$tmp"
 # Sem --recalcchecksum: usa imagehlp.dll (só Windows) e o checksum do PE não importa para o lift.
 (cd "$out" && mono Steamless.CLI.exe "$tmp")
 mv -f "$tmp.unpacked.exe" "$root/game/work/dmc3_unpacked.exe"; rm -f "$tmp"
+python3 -I "$root/tools/pe_restore_section_names.py" "$root/game/original/dmc3.exe" "$root/game/work/dmc3_unpacked.exe"
 echo "$root/game/work/dmc3_unpacked.exe"
