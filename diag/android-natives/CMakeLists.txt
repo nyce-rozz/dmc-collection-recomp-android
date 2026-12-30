@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.16)
+project(diag_android C CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(DXVK_PREFIX "" CACHE PATH "Prefixo Android com SDL3 + DXVK")
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../tri ${CMAKE_CURRENT_BINARY_DIR}/tri)
+add_library(main SHARED main_android.cpp)
+target_link_libraries(main tri log)

@@ -1,0 +1,14 @@
+# Arquivos do jogo nunca entram no repositório
+*.exe
+*.EXE
+*.afs
+*.AFS
+*.sav
+game/
+# Build
+build/
+.superpowers/
+local.properties
+.gradle/
+tools/android-env.sh
+*.log
