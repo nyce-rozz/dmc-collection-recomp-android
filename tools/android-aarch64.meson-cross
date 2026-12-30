@@ -1,0 +1,20 @@
+# Arquivo de cross-compilação meson para Android arm64 (os @...@ são preenchidos por build-android-natives.sh)
+[binaries]
+c = '@TC@/bin/aarch64-linux-android@API@-clang'
+cpp = '@TC@/bin/aarch64-linux-android@API@-clang++'
+ar = '@TC@/bin/llvm-ar'
+strip = '@TC@/bin/llvm-strip'
+pkg-config = 'pkg-config'
+
+[properties]
+needs_exe_wrapper = true
+pkg_config_libdir = '@PREFIX@/lib/pkgconfig'
+
+[built-in options]
+cpp_link_args = ['-static-libstdc++']
+
+[host_machine]
+system = 'android'
+cpu_family = 'aarch64'
+cpu = 'armv8-a'
+endian = 'little'
