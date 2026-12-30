@@ -1,0 +1,22 @@
+cmake_minimum_required(VERSION 3.16)
+project(tri C CXX)
+set(CMAKE_CXX_STANDARD 17)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+# DXVK_PREFIX: onde SDL3 e DXVK native estão instalados (host ou android)
+set(DXVK_PREFIX "" CACHE PATH "Prefixo com SDL3 + DXVK native")
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../vkreport ${CMAKE_CURRENT_BINARY_DIR}/vkreport)
+set(GEN ${CMAKE_CURRENT_BINARY_DIR}/gen)
+add_custom_command(OUTPUT ${GEN}/tri_shaders.h
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${GEN}
+  COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/gen_dxbc.py ${GEN}/tri_shaders.h
+  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/gen_dxbc.py)
+add_library(tri STATIC tri.cpp ${GEN}/tri_shaders.h)
+target_include_directories(tri PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${DXVK_PREFIX}/include ${DXVK_PREFIX}/include/dxvk PRIVATE ${GEN})
+target_link_directories(tri PUBLIC ${DXVK_PREFIX}/lib)
+target_link_libraries(tri PUBLIC vkreport dxvk_d3d11 dxvk_dxgi SDL3)
+set_target_properties(tri PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(NOT ANDROID)
+  add_executable(tri_host tri_main_host.cpp)
+  target_link_libraries(tri_host tri)
+  set_target_properties(tri_host PROPERTIES BUILD_RPATH ${DXVK_PREFIX}/lib)
+endif()
