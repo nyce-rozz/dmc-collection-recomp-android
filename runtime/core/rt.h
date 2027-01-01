@@ -56,4 +56,21 @@ int rt_load_image(const char *path, uint64_t preferred_base, RtImage *out);
 void rt_unload_image(RtImage *img);
 int rt_bind_imports(const RtImage *img, const hle_import_t *imports, uint32_t count);
 
+/* ---- handles ---- */
+typedef enum { RH_FILE = 1, RH_EVENT, RH_THREAD, RH_FIND, RH_MUTEX } RtHandleKind;
+#define RT_CURRENT_PROCESS ((uint64_t)-1)
+#define RT_CURRENT_THREAD  ((uint64_t)-2)
+uint64_t rt_handle_new(RtHandleKind k, void *obj);
+void *rt_handle_get(uint64_t h, RtHandleKind k);   /* NULL se não existe ou é de outro tipo */
+int rt_handle_close(uint64_t h);                    /* 0 ok, -1 handle inválido */
+
+/* ---- UTF-16LE do guest ---- */
+size_t rt_u16len(uint64_t guest_ptr);
+char *rt_u16_to_utf8(uint64_t guest_ptr, int64_t len); /* len -1 = até o NUL; malloc */
+size_t rt_utf8_to_u16(const char *s, uint64_t guest_dst, size_t cap_units); /* unidades, sem o NUL */
+
+/* ---- caminhos Windows -> host ---- */
+#define RT_GAME_PREFIX "C:\\DMC3"
+char *rt_path_to_host(const char *win_path); /* malloc; NULL fora de C:\DMC3 */
+
 #endif
