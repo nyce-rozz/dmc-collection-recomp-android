@@ -81,6 +81,31 @@ static void gfx_selects_sdl3_wsi(void)
     CHECK(v && !strcmp(v, "SDL3"));
 }
 
+static void user32_sdl_hmonitor_matches_dxgi(void)
+{
+    uint64_t hwnd = make_window();
+    CHECK(U("MonitorFromWindow", hwnd, 0) == SDL_GetDisplayForWindow((SDL_Window *)(uintptr_t)hwnd));   /* DXVK usa o SDL_DisplayID cru */
+    uint8_t mi[40] = { 40 };
+    uint64_t hm = U("MonitorFromWindow", hwnd, 0);
+    CHECK(U("GetMonitorInfoW", hm, P(mi)) == 1);
+}
+
+static void user32_sdl_restore_after_minimize(void)
+{
+    uint64_t hwnd = make_window();
+    SDL_WindowID id = SDL_GetWindowID((SDL_Window *)(uintptr_t)hwnd);
+    g_n = 0;
+    SDL_Event e = { 0 }; e.window.windowID = id;
+    e.type = SDL_EVENT_WINDOW_MINIMIZED; SDL_PushEvent(&e);
+    e.type = SDL_EVENT_WINDOW_RESTORED; SDL_PushEvent(&e);
+    uint8_t msg[48];
+    for (int k = 0; k < 20 && U("PeekMessageW", P(msg), 0, 0, 0, 1); k++) U("DispatchMessageW", P(msg));
+    int a = -1, b = -1;
+    for (int i = 0; i < g_n; i++) if (g_log[i].msg == 0x05) { if (a < 0) a = i; else b = i; }
+    CHECK(a >= 0 && g_log[a].w == 1);                              /* SIZE_MINIMIZED */
+    CHECK(b > a && g_log[b].w == 0 && g_log[b].l != 0);            /* SIZE_RESTORED com o tamanho */
+}
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -91,5 +116,7 @@ int main(void)
     RUN(user32_sdl_hwnd_is_sdl_window);
     RUN(user32_sdl_close_and_size_reach_wndproc);
     RUN(user32_sdl_quit_after_queue);
+    RUN(user32_sdl_hmonitor_matches_dxgi);
+    RUN(user32_sdl_restore_after_minimize);
     DONE();
 }

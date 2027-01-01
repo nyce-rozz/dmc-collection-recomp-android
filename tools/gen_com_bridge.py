@@ -23,11 +23,10 @@ HEADERS = ['windows/unknwn.h', 'directx/dxgiformat.h', 'directx/dxgitype.h', 'di
            'directx/d3d11sdklayers.h']
 # Structs cujo layout diverge (WCHAR de 2 vs 4 bytes) e que têm conversor à mão (bridge_conv.cpp).
 CONVERT = {'DXGI_ADAPTER_DESC', 'DXGI_ADAPTER_DESC1', 'DXGI_ADAPTER_DESC2', 'DXGI_OUTPUT_DESC'}
-HOOKS = {('IDXGISwapChain', 'Present'): 'br_after_present',
-         ('IDXGISwapChain1', 'Present1'): 'br_after_present'}
+HOOKS = {}   # (I, M) -> função chamada depois com o HRESULT; Present em toda swapchain, ver hook_for
 INT32 = {'UINT', 'INT', 'UINT8', 'UINT16', 'INT16', 'ULONG', 'LONG', 'BOOL', 'WINBOOL', 'HRESULT',
          'DWORD', 'USHORT', 'BYTE', 'UCHAR', 'WORD', 'int', 'unsigned int', 'char'}
-INT64 = {'UINT64', 'INT64', 'SIZE_T', 'ULONGLONG', 'LONGLONG', 'HANDLE', 'HWND', 'HMONITOR',
+INT64 = {'UINT64', 'INT64', 'SIZE_T', 'ULONGLONG', 'LONGLONG', 'HWND', 'HMONITOR',
          'HMODULE', 'HDC', 'UINT_PTR', 'ULONG_PTR', 'LPVOID'}
 FLOATS = {'FLOAT', 'float'}
 PTRS = {'LPSTR', 'LPCSTR', 'LPVOID', 'LPCVOID'}
@@ -47,6 +46,7 @@ def read_all():
 
 def parse(texts):
     ifaces, iids, enums, alias, divergent = {}, {}, set(), {}, set()
+    global parents, declared
     order = []
     for t in texts.values():
         for m in re.finditer(r'DEFINE_GUID\(IID_(\w+),\s*([^)]*)\)', t):
@@ -64,7 +64,10 @@ def parse(texts):
             alias[b] = a
         for body, name in re.findall(r'typedef\s+struct\s+\w*\s*\{([^}]*)\}\s*(\w+)\s*;', t, re.S):
             if re.search(r'\bWCHAR\b', body): divergent.add(name)
-        for m in re.finditer(r'typedef struct (\w+)Vtbl \{(.*?)\} \1Vtbl;', t, re.S):
+        for a, b in re.findall(r'\n(\w+)\s*:\s*public\s+(\w+)\s*\n', t):
+            parents.setdefault(a, b)
+        declared.update(re.findall(r'typedef struct (\w+)Vtbl\s*\{', t))
+        for m in re.finditer(r'typedef struct (\w+)Vtbl\s*\{(.*?)\}\s*\1Vtbl;', t, re.S):
             name, body = m.group(1), m.group(2)
             if name in ifaces: continue
             meths = []
@@ -74,7 +77,11 @@ def parse(texts):
                 meths.append((ret, mm.group(2), params))
             ifaces[name] = meths
             order.append(name)
+    for d in sorted(declared - set(ifaces)): print(f'MISSED {d}Vtbl')
     return ifaces, order, iids, enums, alias, divergent
+
+
+parents, declared = {}, set()
 
 
 def split_params(s):
@@ -137,6 +144,8 @@ def classify(typ, name, ifaces, enums, alias, divergent):
             raise Unsupported('divergent struct ' + b)
         return ('ptr',)
     if typ in GUIDREF: return ('guid',)
+    if stars == 0 and (b == 'HANDLE' or resolve(b, alias) == 'HANDLE'):
+        raise Unsupported('HANDLE by value: guest kernel32 handles are not DXVK handles')
     if typ in PTRS or resolve(b, alias) in PTRS: return ('ptr',)
     r = resolve(b, alias)
     if r in FLOATS or b in FLOATS: return ('float',)
@@ -151,6 +160,7 @@ def ret_kind(ret, ifaces, enums, alias):
         if base_of(ret) in ifaces: raise Unsupported('interface return')
         return 'u64'
     r = resolve(ret, alias)
+    if ret == 'HANDLE' or r == 'HANDLE': raise Unsupported('HANDLE return: not a guest kernel32 handle')
     if r in FLOATS or ret in FLOATS: return 'float'
     if r in INT32 or ret in INT32 or r in enums or ret in enums: return 'u32'
     if r in INT64 or ret in INT64: return 'u64'
@@ -225,12 +235,15 @@ def gen_method(I, ret, M, params, ifaces, enums, alias, divergent, mid):
             post.append(f'    free((void *)(uintptr_t)a[{i}]);')
         # ptr, i64, guid, float, convert_out: passam como estão
         cpp_args.append(cpp_arg(i, k, t))
-    c.append(f'    uint64_t r = br_host_{I}_{M}(a, f);')
+    if M == 'Release' and len(params) == 1:
+        # Sob o lock da ponte: um objeto novo no mesmo endereço não pode receber o proxy que este Release libera.
+        c.append(f'    br_lock(); uint64_t r = br_host_{I}_{M}(a, f); br_after_release_locked(raw[0], (uint32_t)r); br_unlock();')
+    else:
+        c.append(f'    uint64_t r = br_host_{I}_{M}(a, f);')
     if rk == 'u32':
         c.append('    r = (uint32_t)r;')
     c += post
-    if (I, M) in HOOKS: c.append(f'    {HOOKS[(I, M)]}((uint32_t)r);')
-    if M == 'Release' and len(params) == 1: c.append('    br_after_release(raw[0], (uint32_t)r);')
+    if I.startswith('IDXGISwapChain') and M in ('Present', 'Present1'): c.append('    br_after_present((uint32_t)r);')
     if rk == 'float':
         c.append('    float rf; uint32_t ru = (uint32_t)r; memcpy(&rf, &ru, 4); HLE_RET_F(c, rf);')
     else:
@@ -291,14 +304,14 @@ def main():
         tables.append((I, len(fns), iid, fns))
     hdr = ['/* Gerado por tools/gen_com_bridge.py a partir dos headers do DXVK. Não editar. */',
            '#pragma once', '#include <stdint.h>', '#include "hle.h"',
-           'typedef struct BrIface { const char *name; int nmethods; uint8_t iid[16]; const RtThunkFn *fns; uint64_t *guest_vtbl; } BrIface;',
+           'typedef struct BrIface { const char *name; int nmethods; uint8_t iid[16]; const RtThunkFn *fns; uint64_t *guest_vtbl; int parent; } BrIface;',
            'extern BrIface br_ifaces[]; extern const int br_nifaces;',
            f'#define BR_NMETHODS {mid}', 'extern uint64_t br_calls[BR_NMETHODS]; extern const char *const br_method_names[BR_NMETHODS];',
            'void br_init(void);', 'const BrIface *br_iface_by_iid(const void *iid);', 'const BrIface *br_iface_by_name(const char *name);',
            'uint64_t br_wrap(void *host, const BrIface *i);', 'void *br_unwrap(uint64_t proxy);',
            'uint64_t br_wrap_riid(const void *riid, void *host);', 'float br_stack_float(CPU *c, int n);',
            'void *br_wstr_in(uint64_t guest_utf16);', 'void br_after_present(uint32_t hr);',
-           'void br_after_release(uint64_t proxy, uint32_t refs);']
+           'void br_after_release_locked(uint64_t proxy, uint32_t refs);', 'void br_lock(void);', 'void br_unlock(void);']
     open(os.path.join(out, 'com_bridge.h'), 'w').write('\n'.join(hdr) + '\n')
     c = ['/* Gerado por tools/gen_com_bridge.py a partir dos headers do DXVK. Não editar. */',
          '#include <stdlib.h>', '#include <string.h>', '#include "rt.h"', '#include "com_bridge.h"', '']
@@ -311,7 +324,8 @@ def main():
         c.append(f'static const RtThunkFn F_{I}[] = {{ {", ".join(fns)} }};')
     c.append('BrIface br_ifaces[] = {')
     for I, n, iid, fns in tables:
-        c.append(f'    {{ "{I}", {n}, {{{iid}}}, F_{I}, 0 }},')
+        par = IDX.get(parents.get(I, ''), -1)
+        c.append(f'    {{ "{I}", {n}, {{{iid}}}, F_{I}, 0, {par} }},')
     c.append('};')
     c.append(f'const int br_nifaces = {len(tables)};')
     c.append('void br_init(void)\n{\n    for (int i = 0; i < br_nifaces; i++) {\n'

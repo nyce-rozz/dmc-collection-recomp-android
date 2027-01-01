@@ -10,7 +10,6 @@
 enum { WM_CREATE = 0x01, WM_DESTROY = 0x02, WM_SIZE = 0x05, WM_CLOSE = 0x10, WM_QUIT = 0x12,
        WM_ACTIVATEAPP = 0x1C, WM_NCCREATE = 0x81 };
 #define CW_USEDEFAULT 0x80000000u
-#define HMONITOR_TAG  0x20000ull
 
 typedef struct { uint64_t hwnd; uint32_t msg; uint64_t w, l; } Msg;
 static Msg g_q[256];
@@ -50,6 +49,11 @@ static void pump(void)
         case SDL_EVENT_WINDOW_RESIZED:
             q_push(hwnd, WM_SIZE, 0, ((uint64_t)(uint16_t)e.window.data2 << 16) | (uint16_t)e.window.data1); break;
         case SDL_EVENT_WINDOW_MINIMIZED: q_push(hwnd, WM_SIZE, 1, 0); break;      /* SIZE_MINIMIZED */
+        case SDL_EVENT_WINDOW_RESTORED: case SDL_EVENT_WINDOW_MAXIMIZED: {        /* SIZE_RESTORED / SIZE_MAXIMIZED */
+            int w = 0, h = 0; SDL_GetWindowSize((SDL_Window *)(uintptr_t)hwnd, &w, &h);
+            q_push(hwnd, WM_SIZE, e.type == SDL_EVENT_WINDOW_MAXIMIZED ? 2 : 0, ((uint64_t)(uint16_t)h << 16) | (uint16_t)w);
+            break;
+        }
         case SDL_EVENT_WINDOW_FOCUS_GAINED: q_push(hwnd, WM_ACTIVATEAPP, 1, 0); break;
         case SDL_EVENT_WINDOW_FOCUS_LOST: q_push(hwnd, WM_ACTIVATEAPP, 0, 0); break;
         default: break;                                                         /* teclado/controle: M2 */
@@ -164,13 +168,13 @@ static void h_MonitorFromWindow(CPU *c)
     ensure_sdl();
     SDL_DisplayID d = ARG(0) ? SDL_GetDisplayForWindow(W(ARG(0))) : SDL_GetPrimaryDisplay();
     if (!d) d = SDL_GetPrimaryDisplay();
-    RET(HMONITOR_TAG | d);
+    RET(d);                                      /* o SDL_DisplayID cru, como o toHmonitor do DXVK */
 }
 static void h_GetMonitorInfoW(CPU *c)
 {
     ensure_sdl();
     uint64_t mi = ARG(1);                        /* MONITORINFO: cbSize, rcMonitor, rcWork, dwFlags */
-    SDL_DisplayID d = (SDL_DisplayID)(ARG(0) & 0xFFFF);
+    SDL_DisplayID d = (SDL_DisplayID)(uint32_t)ARG(0);
     SDL_Rect b, u;
     if (!d || !SDL_GetDisplayBounds(d, &b)) { RET(0); return; }
     if (!SDL_GetDisplayUsableBounds(d, &u)) u = b;

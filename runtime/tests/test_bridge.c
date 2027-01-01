@@ -3,6 +3,8 @@
 #include "com_bridge.h"
 #include "t.h"
 #include <wchar.h>
+#include <pthread.h>
+#include "bridge.h"
 
 static CPU *cpu(void) { return &(rt_self() ? rt_self() : rt_thread_init_current(1 << 20))->cpu; }
 #define P(x) ((uint64_t)(uintptr_t)(x))
@@ -129,6 +131,55 @@ static void bridge_unknown_pointer_is_fatal(void)
     CHECK(t_fork(child_bad_unwrap, out, sizeof out) == 3 && strstr(out, "FATAL bridge"));
 }
 
+static int32_t f_gettype(Fake *s, uint32_t *dim) { (void)s; *dim = 3; return 0; }   /* TEXTURE2D */
+static void bridge_resource_alias_keeps_derived_vtbl(void)
+{
+    setup();
+    static void *vt[64]; vt[1] = (void *)f_addref; vt[2] = (void *)f_release;
+    vt[midx("ID3D11Resource", "GetType")] = (void *)f_gettype;
+    Fake t = { vt, 1 }, u = { vt, 1 };
+    uint64_t pt = br_wrap(&t, iface("ID3D11Texture2D"));
+    CHECK(br_wrap(&t, iface("ID3D11Resource")) == pt);           /* GetResource devolve o mesmo objeto */
+    CHECK(br_proxy_iface(pt) == iface("ID3D11Texture2D"));
+    uint64_t pu = br_wrap(&u, iface("ID3D11Resource"));          /* primeiro visto como Resource */
+    CHECK(br_proxy_iface(pu) == iface("ID3D11Texture2D"));        /* cast para Texture2D funciona */
+    CHECK(br_wrap(&u, iface("ID3D11Texture2D")) == pu);
+}
+
+static void bridge_knows_iunknown(void) { setup(); CHECK(br_iface_by_name("IUnknown") != NULL); }
+
+/* Release até 0 enquanto outra thread cria um objeto novo no mesmo endereço: o proxy da outra thread
+ * não pode ser o antigo que o Release libera. */
+static Fake *g_race_h; static uint64_t g_race_p;
+static void *race_wrap(void *x) { (void)x; g_race_p = br_wrap(g_race_h, iface("ID3D11Buffer")); return NULL; }
+static uint32_t f_release_race(Fake *s)
+{
+    if (--s->refs) return (uint32_t)s->refs;
+    pthread_t th; pthread_create(&th, NULL, race_wrap, NULL);
+    usleep(100000);                                               /* a outra thread tenta embrulhar agora */
+    s->refs = 1;                                                  /* "objeto novo" no mesmo endereço */
+    pthread_detach(th);
+    return 0;
+}
+static void child_race(void)
+{
+    setup();
+    static void *vt[64]; vt[1] = (void *)f_addref; vt[2] = (void *)f_release_race;
+    g_race_h = malloc(sizeof(Fake)); g_race_h->vt = vt; g_race_h->refs = 1;
+    uint64_t p = br_wrap(g_race_h, iface("ID3D11Buffer"));
+    vcall(p, "ID3D11Buffer", "Release", 0, NULL);
+    for (int k = 0; k < 100 && !g_race_p; k++) usleep(10000);
+    void *h = br_unwrap(g_race_p);                                 /* FATAL se é o proxy liberado */
+    exit(h == g_race_h ? 0 : 1);
+}
+static void bridge_release_race_keeps_new_proxy(void)
+{
+    char out[512];
+    int st = t_fork(child_race, out, sizeof out);
+    CHECK(st == 0);
+    if (st) fprintf(stderr, "%s", out);
+}
+
 int main(void)
 {
     RUN(bridge_float_arg_from_xmm);
@@ -137,5 +188,8 @@ int main(void)
     RUN(bridge_adapter_desc_is_win64_layout);
     RUN(bridge_out_by_riid_wraps);
     RUN(bridge_unknown_pointer_is_fatal);
+    RUN(bridge_resource_alias_keeps_derived_vtbl);
+    RUN(bridge_knows_iunknown);
+    RUN(bridge_release_race_keeps_new_proxy);
     DONE();
 }

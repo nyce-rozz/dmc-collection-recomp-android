@@ -17,8 +17,11 @@ typedef struct Proxy { uint64_t vtbl; void *host; const BrIface *iface; uint64_t
 static Proxy *g_by_host[NB], *g_by_addr[NB];
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 
-static unsigned hh(const void *host, const BrIface *i) { uintptr_t k = (uintptr_t)host ^ ((uintptr_t)i << 7); k ^= k >> 17; k *= 0x9E3779B97F4A7C15ull; return (unsigned)(k >> 40) % NB; }
+static unsigned hh(const void *host) { uintptr_t k = (uintptr_t)host; k ^= k >> 17; k *= 0x9E3779B97F4A7C15ull; return (unsigned)(k >> 40) % NB; }
 static unsigned ha(uint64_t p) { uint64_t k = p >> 4; k *= 0x9E3779B97F4A7C15ull; return (unsigned)(k >> 40) % NB; }
+
+void br_lock(void) { pthread_mutex_lock(&g_mu); }
+void br_unlock(void) { pthread_mutex_unlock(&g_mu); }
 
 const BrIface *br_iface_by_iid(const void *iid)
 {
@@ -32,15 +35,44 @@ const BrIface *br_iface_by_name(const char *name)
     return NULL;
 }
 
+/* A é a própria D ou uma interface base de D (a vtable de A é um prefixo da de D). */
+static int is_base(const BrIface *a, const BrIface *d)
+{
+    for (int k = 0; d && k < 16; k++) { if (a == d) return 1; d = d->parent >= 0 ? &br_ifaces[d->parent] : NULL; }
+    return 0;
+}
+
+uint64_t br_host_ID3D11Resource_GetType(const uint64_t *a, const float *f);
+/* Um ID3D11Resource é sempre um Buffer ou uma Texture1D/2D/3D, e o guest faz cast para o tipo real. */
+static const BrIface *refine(void *host, const BrIface *i)
+{
+    static const BrIface *res;
+    if (!res) res = br_iface_by_name("ID3D11Resource");
+    if (i != res) return i;
+    uint32_t dim = 0; uint64_t a[2] = { (uint64_t)(uintptr_t)host, (uint64_t)(uintptr_t)&dim };
+    br_host_ID3D11Resource_GetType(a, NULL);
+    static const char *const names[] = { NULL, "ID3D11Buffer", "ID3D11Texture1D", "ID3D11Texture2D", "ID3D11Texture3D" };
+    if (dim < 1 || dim > 4) rt_fatal("bridge", "ID3D11Resource %p with dimension %u", host, dim);
+    return br_iface_by_name(names[dim]);
+}
+
+/* Um proxy por objeto do host e por linhagem de interfaces: pedido como base, devolve o proxy existente
+ * (cuja vtable contém a da base); pedido como derivada, sobe a vtable do proxy existente. */
 uint64_t br_wrap(void *host, const BrIface *i)
 {
     if (!host) return 0;
     if (!i) rt_fatal("bridge", "wrap of %p without an interface", host);
     if (!i->guest_vtbl) rt_fatal("bridge", "br_init not called");
+    i = refine(host, i);
     pthread_mutex_lock(&g_mu);
-    unsigned b = hh(host, i);
+    unsigned b = hh(host);
     for (Proxy *p = g_by_host[b]; p; p = p->next_h)
-        if (p->host == host && p->iface == i) { pthread_mutex_unlock(&g_mu); return (uint64_t)(uintptr_t)p; }
+        if (p->host == host && is_base(i, p->iface)) { pthread_mutex_unlock(&g_mu); return (uint64_t)(uintptr_t)p; }
+    for (Proxy *p = g_by_host[b]; p; p = p->next_h)
+        if (p->host == host && is_base(p->iface, i)) {
+            p->iface = i; __atomic_store_n(&p->vtbl, (uint64_t)(uintptr_t)i->guest_vtbl, __ATOMIC_RELEASE);
+            pthread_mutex_unlock(&g_mu); return (uint64_t)(uintptr_t)p;
+        }
     Proxy *p = aligned_alloc(16, sizeof(Proxy));
     *p = (Proxy){ (uint64_t)(uintptr_t)i->guest_vtbl, host, i, MAGIC, g_by_host[b], NULL };
     g_by_host[b] = p;
@@ -61,35 +93,39 @@ void *br_unwrap(uint64_t proxy)
     if (!proxy) return NULL;
     pthread_mutex_lock(&g_mu);
     Proxy *p = find(proxy);
+    void *h = p ? p->host : NULL;
     pthread_mutex_unlock(&g_mu);
     if (!p) rt_fatal("bridge", "0x%llx is not a proxy (guest passed a non-bridge COM pointer)", (unsigned long long)proxy);
-    return p->host;
+    return h;
 }
 
 const BrIface *br_proxy_iface(uint64_t proxy)
 {
     pthread_mutex_lock(&g_mu);
     Proxy *p = find(proxy);
+    const BrIface *i = p ? p->iface : NULL;
     pthread_mutex_unlock(&g_mu);
-    return p ? p->iface : NULL;
+    return i;
 }
 
-void br_after_release(uint64_t proxy, uint32_t refs)
+/* Chamado com g_mu pego, logo depois do Release do host: se chegou a 0, tira do mapa todos os proxies
+ * daquele objeto antes que outra thread possa embrulhar um objeto novo no mesmo endereço. */
+void br_after_release_locked(uint64_t proxy, uint32_t refs)
 {
     if (refs) return;
-    pthread_mutex_lock(&g_mu);
-    Proxy *p = find(proxy);
-    if (p) {
-        Proxy **q = &g_by_host[hh(p->host, p->iface)];
-        while (*q && *q != p) q = &(*q)->next_h;
-        if (*q) *q = p->next_h;
-        q = &g_by_addr[ha(proxy)];
-        while (*q && *q != p) q = &(*q)->next_p;
-        if (*q) *q = p->next_p;
+    Proxy *dead = find(proxy);
+    if (!dead) return;
+    void *host = dead->host;
+    for (Proxy **q = &g_by_host[hh(host)]; *q;) {
+        Proxy *p = *q;
+        if (p->host != host) { q = &p->next_h; continue; }
+        *q = p->next_h;
+        Proxy **r = &g_by_addr[ha((uint64_t)(uintptr_t)p)];
+        while (*r && *r != p) r = &(*r)->next_p;
+        if (*r) *r = p->next_p;
         p->magic = 0;
         free(p);
     }
-    pthread_mutex_unlock(&g_mu);
 }
 
 uint64_t br_wrap_riid(const void *riid, void *host)
