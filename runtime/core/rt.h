@@ -8,7 +8,7 @@ _Noreturn void rt_fatal(const char *kind, const char *fmt, ...)
     __attribute__((format(printf, 2, 3)));
 #define RECOMP_TODO(va, text) rt_fatal("todo", "0x%llx %s", (unsigned long long)(va), (text))
 
-#include "cpu64.h"
+#include "recomp_dispatch.h"   /* gerado: cpu64.h, HLE_*, hle_import_t */
 
 /* ---- guest threads and the fake TEB ---- */
 #define RT_TEB_SIZE   0x2000u
@@ -40,5 +40,20 @@ void rt_cpuid(CPU *c);
 void rt_xgetbv(CPU *c);
 void rt_fastfail(CPU *c, uint32_t code);
 void rt_int3(CPU *c);
+
+/* ---- PE loader ---- */
+typedef struct {
+    uint64_t base, size, entry;
+    int64_t delta;
+    uint64_t tls_callbacks[16];
+    int n_tls_callbacks;
+    uint64_t tls_index_va;              /* 0 sem TLS */
+    uint64_t tls_raw_start, tls_raw_end; /* VAs já relocados */
+    uint32_t tls_zero_fill;
+} RtImage;
+
+int rt_load_image(const char *path, uint64_t preferred_base, RtImage *out);
+void rt_unload_image(RtImage *img);
+int rt_bind_imports(const RtImage *img, const hle_import_t *imports, uint32_t count);
 
 #endif
