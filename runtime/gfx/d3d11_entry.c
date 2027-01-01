@@ -1,5 +1,6 @@
 /* d3d11.dll e dxgi.dll: entradas que chamam o DXVK native e embrulham o que sai. Hand-written. GPL-3.0 */
 #include <stdio.h>
+#include <stdlib.h>
 #include "hle_all.h"
 #include "bridge.h"
 
@@ -39,6 +40,7 @@ static void h_CreateDXGIFactory(CPU *c)
 
 void rt_register_d3d11(void)
 {
+    setenv("DXVK_WSI_DRIVER", "SDL3", 0);          /* a WSI do DXVK native é escolhida por variável */
     br_init_once();
     rt_hle_register("d3d11.dll", "D3D11CreateDeviceAndSwapChain", h_D3D11CreateDeviceAndSwapChain);
     rt_hle_register("dxgi.dll", "CreateDXGIFactory", h_CreateDXGIFactory);

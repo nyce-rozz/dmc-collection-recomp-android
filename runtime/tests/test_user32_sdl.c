@@ -75,12 +75,19 @@ static void user32_sdl_quit_after_queue(void)
     CHECK(U("PeekMessageW", P(msg), 0, 0, 0, 1) == 0);
 }
 
+static void gfx_selects_sdl3_wsi(void)
+{
+    const char *v = getenv("DXVK_WSI_DRIVER");
+    CHECK(v && !strcmp(v, "SDL3"));
+}
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
     setenv("SDL_VIDEO_DRIVER", "offscreen", 0);
     rt_register_all();
     rt_hle_resolve_all();
+    RUN(gfx_selects_sdl3_wsi);
     RUN(user32_sdl_hwnd_is_sdl_window);
     RUN(user32_sdl_close_and_size_reach_wndproc);
     RUN(user32_sdl_quit_after_queue);

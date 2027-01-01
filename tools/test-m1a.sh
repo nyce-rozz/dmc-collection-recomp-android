@@ -7,7 +7,7 @@ host="$root/build/host/dmc3/dmc3_host"
 [ -x "$host" ] || { echo "FAIL (sem $host; rode tools/build-host.sh)"; exit 1; }
 game="${DMC3_GAME_DIR:-$root/build/m1a-game}"; mkdir -p "$game"
 log="$root/build/m1a-run"; mkdir -p "$log"
-RT_TRACE=1 timeout 120 "$host" "$game" > "$log/stdout.txt" 2> "$log/stderr.txt"; code=$?
+DMC3_HEADLESS=1 RT_TRACE=1 timeout 120 "$host" "$game" > "$log/stdout.txt" 2> "$log/stderr.txt"; code=$?
 pass=0; total=5
 [ $code = 42 ] && { echo "PASS exit_code_42"; pass=$((pass+1)); } || echo "FAIL exit_code_42 (saiu com $code)"
 grep -Eq '^STOP (d3d11!D3D11CreateDeviceAndSwapChain|dxgi!CreateDXGIFactory)$' "$log/stdout.txt" && { echo "PASS stop_line"; pass=$((pass+1)); } || echo "FAIL stop_line"
