@@ -1,0 +1,44 @@
+cpu64.h: com RECOMP_HOST_HOOKS, gs/cpuid/xgetbv vão para rt_gs_read/rt_gs_write/rt_cpuid/rt_xgetbv do host; do_xgetbv padrão devolve 0.
+--- a/runtime/recomp64_cpu/cpu64.h	2027-01-01 03:53:00.739594812 +0000
++++ b/runtime/recomp64_cpu/cpu64.h	2027-01-01 03:53:00.753809329 +0000
+@@ -110,7 +110,15 @@
+  * The only segment in long mode with a base that addresses anything. Thread
+  * information block accesses (stack limits, TLS, the SEH chain) come through
+  * it and nothing else does. */
+-#if defined(_MSC_VER)
++#if defined(RECOMP_HOST_HOOKS)
++/* The host supplies the TEB (Linux and Android have no Windows gs). */
++uint64_t rt_gs_read(uint64_t off, int size);
++void rt_gs_write(uint64_t off, uint64_t v, int size);
++static inline uint64_t rd_gs64(uint64_t off) { return rt_gs_read(off, 8); }
++static inline uint32_t rd_gs32(uint64_t off) { return (uint32_t)rt_gs_read(off, 4); }
++static inline void wr_gs64(uint64_t off, uint64_t v) { rt_gs_write(off, v, 8); }
++static inline void wr_gs32(uint64_t off, uint32_t v) { rt_gs_write(off, v, 4); }
++#elif defined(_MSC_VER)
+ static inline uint64_t rd_gs64(uint64_t off) { return __readgsqword((unsigned long)off); }
+ static inline uint32_t rd_gs32(uint64_t off) { return __readgsdword((unsigned long)off); }
+ static inline void wr_gs64(uint64_t off, uint64_t v) { __writegsqword((unsigned long)off, v); }
+@@ -193,6 +201,13 @@
+  * what this CPU can do, and the lifted code will run on this CPU. Making up an
+  * answer would either hide SSE levels the host has or promise ones it does
+  * not. */
++#if defined(RECOMP_HOST_HOOKS)
++/* The host answers cpuid/xgetbv with a fixed profile it can honour. */
++void rt_cpuid(CPU *c);
++void rt_xgetbv(CPU *c);
++static inline void do_cpuid(CPU *c) { rt_cpuid(c); }
++static inline void do_xgetbv(CPU *c) { rt_xgetbv(c); }
++#else
+ static inline void do_cpuid(CPU *c)
+ {
+     int r[4] = { 0, 0, 0, 0 };
+@@ -204,6 +219,9 @@
+     SET32(c->rcx, (uint32_t)r[2]);
+     SET32(c->rdx, (uint32_t)r[3]);
+ }
++/* No AVX state is claimed: XCR0 reads as 0. */
++static inline void do_xgetbv(CPU *c) { SET32(c->rax, 0); SET32(c->rdx, 0); }
++#endif
+ 
+ #ifndef RECOMP_TODO
+ #define RECOMP_TODO(va, text) abort()
