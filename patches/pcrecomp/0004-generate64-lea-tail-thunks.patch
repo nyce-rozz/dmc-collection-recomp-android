@@ -1,7 +1,16 @@
-generate64: plausible_code aceita thunks "instr; jmp/ret" (destrutores atexit do MSVC), antes rejeitados pelo int3 que vem depois.
+generate64: plausible_code aceita thunks "instr; jmp/ret" (destrutores atexit do MSVC) e lê 32 bytes, não 16 (três instruções podem passar de 16 bytes).
 diff -ruN a/tools/lift/generate64.py b/tools/lift/generate64.py
 --- a/tools/lift/generate64.py	2027-01-01 04:22:57.598326288 +0000
-+++ b/tools/lift/generate64.py	2027-01-01 04:22:57.608831591 +0000
++++ b/tools/lift/generate64.py	2027-01-01 04:33:48.134233389 +0000
+@@ -230,7 +230,7 @@
+         from capstone import Cs, CS_ARCH_X86, CS_MODE_64
+         _CODE_MD = Cs(CS_ARCH_X86, CS_MODE_64)
+     try:
+-        code = read_va(va, 16)
++        code = read_va(va, 32)      # 3 instruções podem passar de 16 bytes (lea r9 + mov + mov = 18)
+     except Exception:
+         return False
+     n = 0
 @@ -241,6 +241,10 @@
          n += 1
          if n >= 3:

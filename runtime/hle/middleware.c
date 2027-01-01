@@ -21,6 +21,7 @@ static void h_SteamInternal_FindOrCreateUserInterface(CPU *c)
     const char *v = ARG(1) ? CS(ARG(1)) : "(null)";
     fprintf(stderr, "steam: FindOrCreateUserInterface(%s) -> fake object\n", v);
     if (!strncmp(v, "SteamUser", 9)) rt_fake_set_return(v, 1, 1);   /* ISteamUser::BLoggedOn: logado (offline) */
+    if (!strncmp(v, "SteamController", 15)) rt_fake_set_return(v, 0, 1);   /* ISteamController::Init: o jogo sai se falhar */
     RET(rt_fake_object(v, 128));
 }
 /* { void (*init)(ctx*); uintptr_t counter; ctx } : chama init (código do guest) na primeira vez */

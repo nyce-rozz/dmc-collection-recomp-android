@@ -92,6 +92,9 @@ static void steam_user_is_logged_on(void)
     uint64_t u = CALL("steam_api64.dll", "SteamInternal_FindOrCreateUserInterface", 1, P("SteamUser023"));
     uint64_t self = u;
     CHECK(rt_call_guest(c, rd64(rd64(u) + 8 * 1), 1, &self) == 1);   /* BLoggedOn */
+    uint64_t sc = CALL("steam_api64.dll", "SteamInternal_FindOrCreateUserInterface", 1, P("SteamController008"));
+    self = sc;
+    CHECK(rt_call_guest(c, rd64(rd64(sc)), 1, &self) == 1);          /* ISteamController::Init */
 }
 
 static void mf_source_reader_unsupported(void)
