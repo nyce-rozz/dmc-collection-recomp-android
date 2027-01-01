@@ -102,6 +102,13 @@ static void steam_user_is_logged_on(void)
     uint64_t langs = rt_call_guest(c, rd64(rd64(ap) + 8 * 5), 1, &self);
     CHECK(langs && strstr((const char *)(uintptr_t)langs, "english"));
     CHECK(rt_call_guest(c, rd64(rd64(ap)), 1, &self) == 1);           /* BIsSubscribed */
+    uint64_t ut = CALL("steam_api64.dll", "SteamInternal_FindOrCreateUserInterface", 1, P("SteamUtils010"));
+    self = ut;
+    uint64_t cc = rt_call_guest(c, rd64(rd64(ut) + 8 * 4), 1, &self);    /* GetIPCountry */
+    CHECK(cc && strlen((const char *)(uintptr_t)cc) == 2);
+    CHECK(rt_call_guest(c, rd64(rd64(ut) + 8 * 8), 1, &self) == 631510); /* GetAppID */
+    uint64_t ui = rt_call_guest(c, rd64(rd64(ut) + 8 * 22), 1, &self);   /* GetSteamUILanguage */
+    CHECK(ui && !strcmp((const char *)(uintptr_t)ui, "english"));
 }
 
 static void mf_source_reader_unsupported(void)

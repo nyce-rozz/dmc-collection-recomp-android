@@ -30,6 +30,14 @@ static void h_SteamInternal_FindOrCreateUserInterface(CPU *c)
         rt_fake_set_return(v, 5, PTR(lang));                             /* GetAvailableGameLanguages */
         rt_fake_set_return(v, 6, 1);                                     /* BIsSubscribedApp */
     }
+    if (!strncmp(v, "SteamUtils", 10)) {                                 /* ISteamUtils (010) */
+        static char country[] = "US", ui[32];
+        snprintf(ui, sizeof ui, "%s", getenv("DMC3_LANGUAGE") ? getenv("DMC3_LANGUAGE") : "english");
+        rt_fake_set_return(v, 2, 1);                                     /* GetConnectedUniverse: público */
+        rt_fake_set_return(v, 4, PTR(country));                          /* GetIPCountry */
+        rt_fake_set_return(v, 8, 631510);                                /* GetAppID: DMC HD Collection */
+        rt_fake_set_return(v, 22, PTR(ui));                              /* GetSteamUILanguage */
+    }
     RET(rt_fake_object(v, 128));
 }
 /* { void (*init)(ctx*); uintptr_t counter; ctx } : chama init (código do guest) na primeira vez */

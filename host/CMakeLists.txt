@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.20)
+project(dmc3_host C)
+set(CMAKE_C_STANDARD 11)
+get_filename_component(REPO "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+add_subdirectory("${REPO}/runtime" runtime)
+file(GLOB LIFTED CONFIGURE_DEPENDS "${LIFT_GEN}/recomp_funcs_*.c")
+add_library(lifted OBJECT ${LIFTED} "${LIFT_GEN}/recomp_dispatch.c" "${LIFT_GEN}/recomp_imports.c")
+target_link_libraries(lifted PRIVATE rt)
+# O C gerado inclui cpu64.h direto; rt.h vem antes para RECOMP_TODO virar rt_fatal.
+target_compile_options(lifted PRIVATE -O1 -w -include rt.h)
+add_executable(dmc3_host linux/main.c $<TARGET_OBJECTS:lifted>)
+target_compile_definitions(dmc3_host PRIVATE DMC3_DEFAULT_EXE="${REPO}/game/work/dmc3_unpacked.exe")
+target_link_libraries(dmc3_host rt)

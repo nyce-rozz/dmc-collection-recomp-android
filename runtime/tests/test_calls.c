@@ -1,3 +1,4 @@
+/* Hand-written test of dispatch, the HLE call ABI, guest calls and thunks. GPL-3.0 */
 #include "hle.h"
 #include "t.h"
 
