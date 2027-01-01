@@ -103,17 +103,21 @@ static void h_LocalFree(CPU *c) { RET(0); }   /* LocalAlloc não é importado: n
 
 static int is_utf8_cp(uint32_t cp) { return cp == 0 || cp == 1 || cp == 3 || cp == 65001; }
 
+/* Converte exatamente `len` unidades (NULs internos inclusive), como o Windows. */
 static void h_MultiByteToWideChar(CPU *c)
 {
     uint32_t cp = (uint32_t)ARG(0); const char *src = (const char *)(uintptr_t)ARG(2);
     int32_t len = (int32_t)(uint32_t)ARG(3); uint64_t dst = ARG(4); int32_t cap = (int32_t)(uint32_t)ARG(5);
     if (!is_utf8_cp(cp)) rt_fatal("k32", "MultiByteToWideChar code page %u", cp);
-    size_t n = len < 0 ? strlen(src) + 1 : (size_t)len;
-    char *tmp = malloc(n + 1); memcpy(tmp, src, n); tmp[n] = 0;
+    size_t n = len < 0 ? strlen(src) + 1 : (size_t)len, units = 0, i = 0;
     uint16_t *w = malloc(2 * (n + 1));
-    size_t units = rt_utf8_to_u16(tmp, (uint64_t)(uintptr_t)w, n + 1);
-    if (len < 0) units++;                                          /* conta o NUL */
-    free(tmp);
+    while (i < n) {                               /* um trecho sem NUL por vez, e cada NUL vira um 0 */
+        if (!src[i]) { w[units++] = 0; i++; continue; }
+        size_t k = i; while (k < n && src[k]) k++;
+        char *piece = strndup(src + i, k - i);
+        units += rt_utf8_to_u16(piece, (uint64_t)(uintptr_t)(w + units), k - i + 1);
+        free(piece); i = k;
+    }
     if (!cap) { free(w); RET(units); return; }
     if ((size_t)cap < units) { free(w); rt_set_last_error(122); RET(0); return; }
     memcpy((void *)(uintptr_t)dst, w, 2 * units);
@@ -125,13 +129,20 @@ static void h_WideCharToMultiByte(CPU *c)
     uint32_t cp = (uint32_t)ARG(0); uint64_t src = ARG(2);
     int32_t len = (int32_t)(uint32_t)ARG(3); uint64_t dst = ARG(4); int32_t cap = (int32_t)(uint32_t)ARG(5);
     if (!is_utf8_cp(cp)) rt_fatal("k32", "WideCharToMultiByte code page %u", cp);
-    char *s = rt_u16_to_utf8(src, len < 0 ? -1 : len);
-    size_t n = strlen(s) + (len < 0);                              /* com NUL se len == -1 */
+    size_t n = len < 0 ? rt_u16len(src) + 1 : (size_t)len, out = 0, i = 0;
+    char *s = malloc(3 * n + 1);
+    while (i < n) {
+        if (!rd16(src + 2 * i)) { s[out++] = 0; i++; continue; }
+        size_t k = i; while (k < n && rd16(src + 2 * k)) k++;
+        char *piece = rt_u16_to_utf8(src + 2 * i, (int64_t)(k - i));
+        size_t pl = strlen(piece); memcpy(s + out, piece, pl); out += pl;
+        free(piece); i = k;
+    }
     if (ARG(7)) wr32(ARG(7), 0);
-    if (!cap) { free(s); RET(n); return; }
-    if ((size_t)cap < n) { free(s); rt_set_last_error(122); RET(0); return; }
-    memcpy((void *)(uintptr_t)dst, s, n);
-    free(s); RET(n);
+    if (!cap) { free(s); RET(out); return; }
+    if ((size_t)cap < out) { free(s); rt_set_last_error(122); RET(0); return; }
+    memcpy((void *)(uintptr_t)dst, s, out);
+    free(s); RET(out);
 }
 
 static void h_VerifyVersionInfoW(CPU *c) { RET(1); }

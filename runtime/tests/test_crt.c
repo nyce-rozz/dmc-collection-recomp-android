@@ -136,14 +136,38 @@ static void vsprintf_formats_guest_va_list(void)
                               P("%d|%-6s|%I64x|%.2f|%c|%p|%%"), 0, P(va));
     CHECK(!strcmp(out, "-7|dante |1234567890|2.50|Z|0000000140001000|%"));
     CHECK(n == (int64_t)strlen(out));
-    /* truncamento: padrão (bit 1) devolve o tamanho inteiro; legado devolve -1 */
-    CHECK(CALL("api-ms-win-crt-stdio-l1-1-0.dll", "__stdio_common_vsprintf", 1, P(out), 4, P("%s"), 0, P(va + 1)) == 5 && !strcmp(out, "dan"));
-    CHECK((int32_t)CALL("api-ms-win-crt-stdio-l1-1-0.dll", "__stdio_common_vsprintf", 0, P(out), 4, P("%s"), 0, P(va + 1)) == -1);
+    /* truncamento: STANDARD_SNPRINTF (bit 1 = 2) devolve o tamanho inteiro; LEGACY_VSPRINTF_NULL_TERMINATION
+       (bit 0 = 1) enche o buffer sem NUL e devolve -1; sem nenhum, -1 com NUL */
+    CHECK(CALL("api-ms-win-crt-stdio-l1-1-0.dll", "__stdio_common_vsprintf", 2, P(out), 4, P("%s"), 0, P(va + 1)) == 5 && !strcmp(out, "dan"));
+    memset(out, 'x', 8); out[8] = 0;
+    CHECK((int32_t)CALL("api-ms-win-crt-stdio-l1-1-0.dll", "__stdio_common_vsprintf", 1, P(out), 4, P("%s"), 0, P(va + 1)) == -1 && !memcmp(out, "dantx", 5));
+    CHECK((int32_t)CALL("api-ms-win-crt-stdio-l1-1-0.dll", "__stdio_common_vsprintf", 0, P(out), 4, P("%s"), 0, P(va + 1)) == -1 && !strcmp(out, "dan"));
     uint16_t w[64]; uint64_t wa[] = { P(u"vergil"), 3 };
     CALL("api-ms-win-crt-stdio-l1-1-0.dll", "__stdio_common_vswprintf", 4, P(w), 64, P(u"%s=%d"), 0, P(wa));
     char *ws = rt_u16_to_utf8(P(w), -1);
     CHECK(ws && !strcmp(ws, "vergil=3"));
     free(ws);
+}
+
+static uint64_t badva[2];
+static void child_bad_conv(void) { CPU *c = cpu(); char o[32]; CALL("api-ms-win-crt-stdio-l1-1-0.dll", "__stdio_common_vsprintf", 0, P(o), 32, P("%k %d"), 0, P(badva)); }
+static void child_z_conv(void) { CPU *c = cpu(); char o[32]; CALL("api-ms-win-crt-stdio-l1-1-0.dll", "__stdio_common_vsprintf", 0, P(o), 32, P("%Z"), 0, P(badva)); }
+static void printf_unknown_conversion_is_fatal(void)
+{
+    char out[512];
+    CHECK(t_fork(child_bad_conv, out, sizeof out) == 3 && strstr(out, "FATAL printf"));
+    CHECK(t_fork(child_z_conv, out, sizeof out) == 3 && strstr(out, "FATAL printf"));
+}
+
+static void upper_half_garbage_ignored(void)
+{
+    CPU *c = cpu();
+    uint32_t a = (uint32_t)CALL("USER32.dll", "ShowCursor", 0x100000000ull);      /* FALSE com lixo em cima */
+    uint32_t b = (uint32_t)CALL("USER32.dll", "ShowCursor", 1);
+    CHECK((int32_t)b == (int32_t)a + 1);
+    CHECK(CALL("api-ms-win-crt-stdio-l1-1-0.dll", "__acrt_iob_func", 0x100000001ull) != 0);
+    uint64_t h = CALL("api-ms-win-crt-runtime-l1-1-0.dll", "_beginthreadex", 0, 0xFFFFFFFF00000000ull, 0x140001000ull, 0, 0, 0);
+    CHECK(h && CALL("KERNEL32.dll", "WaitForSingleObject", h, 5000) == 0);
 }
 
 static void qsort_calls_guest_comparator(void)
@@ -184,6 +208,8 @@ int main(void)
     RUN(mf_source_reader_unsupported);
     RUN(shgetfolderpath_save);
     RUN(vsprintf_formats_guest_va_list);
+    RUN(printf_unknown_conversion_is_fatal);
+    RUN(upper_half_garbage_ignored);
     RUN(qsort_calls_guest_comparator);
     RUN(math_uses_xmm);
     printf("unresolved imports: %d\n", missing);

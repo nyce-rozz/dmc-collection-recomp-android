@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Gera um PE32+ sintético mínimo para testar o loader, mais um .h com os valores esperados. GPL-3.0
 .text (16 bytes), .data (BSS no fim, IAT de 2 DLLs/3 funções, TLS com 1 callback), .reloc (DIR64).
-Uso: make_test_pe.py <saida.exe> <saida.h>"""
+Uso: make_test_pe.py <saida.exe> <saida.h> [n_callbacks_tls]"""
 import struct, sys
 
 BASE = 0x140000000
@@ -10,7 +10,8 @@ TEXT_BYTES = bytes(range(0xA0, 0xB0))
 CB_RVA = TEXT + 0x8
 IMPORTS = [('ALPHA.dll', ['FuncA1', 'FuncA2']), ('beta.DLL', ['FuncB1'])]
 
-data = bytearray(0x200)
+NCB = int(sys.argv[3]) if len(sys.argv) > 3 else 1
+data = bytearray(0x400)
 def q(off, v): struct.pack_into('<Q', data, off, v)
 def d(off, v): struct.pack_into('<I', data, off, v)
 relocs = []                                  # offsets (RVA) that hold an absolute VA
@@ -31,10 +32,12 @@ for i, (dll, funcs) in enumerate(IMPORTS):
     struct.pack_into('<IIIII', data, desc + 20 * i, DATA + ilt0, 0, 0, DATA + names, DATA + iat0)
     names += 0x20
 # TLS: directory at 0x140, callbacks at 0x170, index at 0x180, raw data at 0x190..0x1A0
+CBS = 0x170 if NCB == 1 else 0x200          # lista de callbacks (terminada em 0)
 struct.pack_into('<QQQQII', data, 0x140, BASE + DATA + 0x190, BASE + DATA + 0x1A0,
-                 BASE + DATA + 0x180, BASE + DATA + 0x170, 0x10, 0)
+                 BASE + DATA + 0x180, BASE + DATA + CBS, 0x10, 0)
 relocs += [DATA + 0x140, DATA + 0x148, DATA + 0x150, DATA + 0x158]
-q(0x170, BASE + CB_RVA); relocs.append(DATA + 0x170)
+for k in range(NCB):
+    q(CBS + 8 * k, BASE + CB_RVA); relocs.append(DATA + CBS + 8 * k)
 data[0x190:0x1A0] = b'TLS-TEMPLATE-16B'
 
 blk = b''.join(struct.pack('<H', (10 << 12) | (r - DATA)) for r in relocs)
@@ -58,10 +61,11 @@ hdr = bytearray(0x400)
 hdr[0:2] = b'MZ'; struct.pack_into('<I', hdr, 0x3C, 0x80)
 h = b'PE\0\0' + coff + opt
 h += section(b'.text', len(TEXT_BYTES), TEXT, 0x200, 0x400, 0x60000020)
-h += section(b'.data', 0x300, DATA, 0x200, 0x600, 0xC0000040)
-h += section(b'.reloc', len(reloc), RELOC, 0x200, 0x800, 0x42000040)
+h += section(b'.data', 0x500, DATA, 0x400, 0x600, 0xC0000040)
+h += section(b'.reloc', len(reloc), RELOC, 0x200, 0xA00, 0x42000040)
 hdr[0x80:0x80 + len(h)] = h
 img = bytes(hdr) + TEXT_BYTES.ljust(0x200, b'\0') + bytes(data) + reloc.ljust(0x200, b'\0')
+assert len(reloc) <= 0x200
 open(sys.argv[1], 'wb').write(img)
 
 with open(sys.argv[2], 'w') as f:

@@ -112,9 +112,10 @@ int rt_load_image(const char *path, uint64_t preferred_base, RtImage *out)
         out->tls_index_va = u64(t + 16);
         out->tls_zero_fill = u32(t + 32);
         uint64_t cbs = u64(t + 24);
-        for (; cbs && out->n_tls_callbacks < 16; cbs += 8) {
+        for (; cbs; cbs += 8) {
             uint64_t cb = *(uint64_t *)(uintptr_t)cbs;
             if (!cb) break;
+            if (out->n_tls_callbacks == 16) rt_fatal("loader", "%s: more than 16 TLS callbacks", path);
             out->tls_callbacks[out->n_tls_callbacks++] = cb;
         }
     }

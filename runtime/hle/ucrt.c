@@ -27,20 +27,23 @@ static void h__strupr(CPU *c) { for (char *p = S(ARG(0)); *p; p++) *p = (char)to
 /* ---- stdio ---- */
 static uint8_t g_iob[3][64];                     /* FILE* falsos para stdin/stdout/stderr */
 static int32_t g_commode;
-static void h___acrt_iob_func(CPU *c) { RET(ARG(0) < 3 ? PTR(g_iob[ARG(0)]) : 0); }
+static void h___acrt_iob_func(CPU *c) { uint32_t i = (uint32_t)ARG(0); RET(i < 3 ? PTR(g_iob[i]) : 0); }
 static void h___p__commode(CPU *c) { RET(PTR(&g_commode)); }
 static void h__set_fmode(CPU *c) { RET(0); }
 
-/* Copia o resultado conforme a semântica UCRT de truncamento; devolve o retorno da função. */
+/* Copia o resultado conforme a semântica UCRT de truncamento; devolve o retorno da função.
+ * Bits de options: 1 = LEGACY_VSPRINTF_NULL_TERMINATION, 2 = STANDARD_SNPRINTF_BEHAVIOR, 4 = LEGACY_WIDE_SPECIFIERS. */
 static int64_t store(uint64_t options, uint64_t buf, uint64_t count, const void *src, size_t len, size_t unit)
 {
     if (!buf && !count) return (int64_t)len;
+    if (!buf) return -1;                          /* EINVAL */
     if (len < count) { memcpy(S(buf), src, (len + 1) * unit); return (int64_t)len; }
     if (!count) return -1;
-    if (options & 1) {                           /* _CRT_INTERNAL_PRINTF_STANDARD_SNPRINTF_BEHAVIOR */
+    if (options & 2) {                            /* C99 snprintf: trunca com NUL, devolve o tamanho inteiro */
         memcpy(S(buf), src, (count - 1) * unit); memset(S(buf) + (count - 1) * unit, 0, unit);
         return (int64_t)len;
     }
+    if (options & 1) { memcpy(S(buf), src, count * unit); return -1; }   /* _vsnprintf: enche, sem NUL */
     memcpy(S(buf), src, (count - 1) * unit); memset(S(buf) + (count - 1) * unit, 0, unit);
     return -1;
 }

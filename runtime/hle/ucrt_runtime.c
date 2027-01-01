@@ -79,7 +79,7 @@ static void h_terminate(CPU *c) { (void)c; rt_fatal("cxx", "terminate() called")
 
 static void h__beginthreadex(CPU *c)
 {
-    uint64_t stack = ARG(1), start = ARG(2), arg = ARG(3), tidp = ARG(5);
+    uint64_t stack = (uint32_t)ARG(1), start = ARG(2), arg = ARG(3), tidp = ARG(5);
     if ((uint32_t)ARG(4) & 4) rt_fatal("crt", "_beginthreadex CREATE_SUSPENDED (ResumeThread is not imported)");
     RtGuestThread *g = rt_thread_spawn(start, arg, stack);
     if (tidp) wr32(tidp, g->tid);

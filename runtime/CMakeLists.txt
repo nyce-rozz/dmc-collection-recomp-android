@@ -32,6 +32,7 @@ rt_test(cpuhooks)
 set(TEST_PE "${CMAKE_CURRENT_BINARY_DIR}/test_pe.exe")
 add_custom_command(OUTPUT "${TEST_PE}" "${CMAKE_CURRENT_BINARY_DIR}/test_pe.h"
   COMMAND python3 -I "${REPO}/tools/test/make_test_pe.py" "${TEST_PE}" "${CMAKE_CURRENT_BINARY_DIR}/test_pe.h"
+  COMMAND python3 -I "${REPO}/tools/test/make_test_pe.py" "${TEST_PE}17" "${CMAKE_CURRENT_BINARY_DIR}/test_pe17.h" 17
   DEPENDS "${REPO}/tools/test/make_test_pe.py")
 add_custom_target(test_pe DEPENDS "${TEST_PE}")
 rt_test(loader)

@@ -126,6 +126,11 @@ static void widechar_roundtrip(void)
     CHECK(K("WideCharToMultiByte", 65001, 0, P(w), (uint64_t)-1, 0, 0, 0, 0) == 7);
     CHECK(K("WideCharToMultiByte", 65001, 0, P(w), (uint64_t)-1, P(m), 16, 0, 0) == 7 && !strcmp(m, "ação"));
     CHECK(K("WideCharToMultiByte", 0, 0, P(w), 2, P(m), 16, 0, 0) == 3);  /* "aç" sem NUL */
+    /* tamanho explícito que inclui o NUL: conta e escreve o NUL */
+    memset(m, 'x', 8);
+    CHECK(K("WideCharToMultiByte", 65001, 0, P(u"ab"), 3, P(m), 16, 0, 0) == 3 && m[2] == 0);
+    w[2] = 0x7777;
+    CHECK(K("MultiByteToWideChar", 65001, 0, P("ab"), 3, P(w), 16) == 3 && w[2] == 0);
 }
 
 int main(void)

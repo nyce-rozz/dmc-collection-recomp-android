@@ -33,11 +33,11 @@ char *rt_format_guest(const char *fmt, uint64_t va, int wide_fn, uint64_t option
         while (*p && strchr("-+ #0", *p) && sn < 20) spec[sn++] = *p++;
         int width = -1, prec = -1;
         if (*p == '*') { width = (int32_t)rd32(va); va += 8; p++; }
-        else while (*p >= '0' && *p <= '9') spec[sn++] = *p++;
+        else while (*p >= '0' && *p <= '9') { if (sn > 40) rt_fatal("printf", "width too long in \"%s\"", fmt); spec[sn++] = *p++; }
         if (*p == '.') {
             p++;
             if (*p == '*') { prec = (int32_t)rd32(va); va += 8; p++; }
-            else { spec[sn++] = '.'; while (*p >= '0' && *p <= '9') spec[sn++] = *p++; }
+            else { spec[sn++] = '.'; while (*p >= '0' && *p <= '9') { if (sn > 40) rt_fatal("printf", "precision too long in \"%s\"", fmt); spec[sn++] = *p++; } }
         }
         int len = 0;                                   /* 1 h, 2 hh, 3 l (32 bits), 4 64 bits, 5 w/ls */
         if (*p == 'h') { p++; len = 1; if (*p == 'h') { p++; len = 2; } }
@@ -66,7 +66,7 @@ char *rt_format_guest(const char *fmt, uint64_t va, int wide_fn, uint64_t option
         case 'f': case 'F': case 'e': case 'E': case 'g': case 'G': case 'a': case 'A': {
             double d; memcpy(&d, &a, 8);
             hs[hn] = conv; hs[hn + 1] = 0; putf(&b, hs, d); va += 8; break; }
-        case 'c': case 'C': case 's': case 'S': case 'Z': {
+        case 'c': case 'C': case 's': case 'S': {
             /* h = estreito, l/w = largo; sem modificador: minúscula = "nativo" da função, maiúscula = o oposto */
             int native_wide = wide_fn && legacy_wide;
             int w = len == 1 ? 0 : (len == 3 || len == 5) ? 1 : (conv >= 'a' ? native_wide : !native_wide);
@@ -78,7 +78,7 @@ char *rt_format_guest(const char *fmt, uint64_t va, int wide_fn, uint64_t option
             } else s = !a ? strdup("(null)") : w ? rt_u16_to_utf8(a, -1) : strdup((const char *)(uintptr_t)a);
             hs[hn] = 's'; hs[hn + 1] = 0; putf(&b, hs, s); free(s); va += 8; break; }
         case 'n': rt_fatal("printf", "%%n in \"%s\"", fmt);
-        default: put(&b, start, (size_t)(p - start)); break;   /* especificador desconhecido: literal */
+        default: rt_fatal("printf", "unsupported conversion '%.*s' in \"%s\"", (int)(p - start), start, fmt);
         }
     }
     return b.s;

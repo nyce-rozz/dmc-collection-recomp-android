@@ -2,6 +2,7 @@
 #include "rt.h"
 #include "t.h"
 #include "test_pe.h"
+#define TEST_PE17_PATH TEST_PE_PATH "17"
 #include <sys/mman.h>
 
 static void loader_maps_at_preferred_base(void)
@@ -12,7 +13,7 @@ static void loader_maps_at_preferred_base(void)
     CHECK(img.size == TEST_PE_SIZE);
     CHECK(img.entry == TEST_PE_BASE + TEST_PE_TEXT_RVA);
     CHECK(memcmp((void *)(uintptr_t)(img.base + TEST_PE_TEXT_RVA), test_pe_text, 16) == 0);
-    const uint8_t *bss = (const uint8_t *)(uintptr_t)(img.base + TEST_PE_DATA_RVA + 0x200);
+    const uint8_t *bss = (const uint8_t *)(uintptr_t)(img.base + TEST_PE_DATA_RVA + 0x400);
     int zero = 1; for (int i = 0; i < 0x100; i++) zero &= bss[i] == 0;
     CHECK(zero);
     CHECK(*(uint64_t *)(uintptr_t)(img.base + TEST_PE_RELOC_TARGET_RVA) == TEST_PE_BASE + TEST_PE_TEXT_RVA);
@@ -65,6 +66,13 @@ static void tls_directory_parsed(void)
     rt_unload_image(&img);
 }
 
+static void child_many_tls(void) { RtImage img; rt_load_image(TEST_PE17_PATH, TEST_PE_BASE, &img); }
+static void too_many_tls_callbacks_is_fatal(void)
+{
+    char out[512];
+    CHECK(t_fork(child_many_tls, out, sizeof out) == 3 && strstr(out, "FATAL loader"));
+}
+
 int main(void)
 {
     RUN(loader_maps_at_preferred_base);
@@ -72,5 +80,6 @@ int main(void)
     RUN(bind_writes_sentinels);
     RUN(bind_rejects_unknown_slot);
     RUN(tls_directory_parsed);
+    RUN(too_many_tls_callbacks_is_fatal);
     DONE();
 }

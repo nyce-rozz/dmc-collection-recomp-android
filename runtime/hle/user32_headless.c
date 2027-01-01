@@ -30,7 +30,7 @@ static void h_IsWindowVisible(CPU *c) { RET(1); }
 static void h_ShowWindow(CPU *c) { RET(0); }
 static void h_UpdateWindow(CPU *c) { RET(1); }
 static void h_SetWindowPos(CPU *c) { RET(1); }
-static void h_ShowCursor(CPU *c) { g_cursor += ARG(0) ? 1 : -1; RET((uint32_t)g_cursor); }
+static void h_ShowCursor(CPU *c) { g_cursor += (uint32_t)ARG(0) ? 1 : -1; RET((uint32_t)g_cursor); }
 static void h_LoadIconW(CPU *c) { RET(0x40040); }
 static void h_LoadCursorW(CPU *c) { RET(0x40050); }
 static void h_MonitorFromWindow(CPU *c) { RET(HMONITOR_MAIN); }
