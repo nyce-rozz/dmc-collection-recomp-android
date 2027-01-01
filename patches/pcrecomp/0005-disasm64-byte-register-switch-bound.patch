@@ -1,0 +1,22 @@
+--- a/tools/disasm/disasm64.py	2027-01-01 23:00:12.348620136 +0000
++++ b/tools/disasm/disasm64.py	2027-01-01 23:00:12.361955474 +0000
+@@ -221,8 +221,18 @@
+     return n >= 4 and b[2 * n:2 * n + 2] == b'\0\0'
+ 
+ 
++_LOW8 = {'al': 'ax', 'bl': 'bx', 'cl': 'cx', 'dl': 'dx',
++         'sil': 'si', 'dil': 'di', 'bpl': 'bp', 'spl': 'sp'}
++
++
+ def _canon(reg):
+-    """'eax'/'rax'/'ax' -> 'ax'; 'r9d' -> 'r9'. Same register, any width."""
++    """'eax'/'rax'/'ax'/'al' -> 'ax'; 'r9d'/'r9b' -> 'r9'. Same register, any width.
++
++    The low byte belongs too: MSVC bounds a switch on a `char` with `cmp al, N`
++    after `movsx rax, byte [...]`, and without it the bound is not found and the
++    whole table is dropped (DMC3 HD 0x14007D6A0). `ah`..`dh` are other bytes."""
++    if reg in _LOW8:
++        return _LOW8[reg]
+     if reg[0] == 'r' and reg[1:2].isdigit():
+         return reg.rstrip('dwb')
+     return reg[1:] if len(reg) == 3 and reg[0] in 're' else reg
