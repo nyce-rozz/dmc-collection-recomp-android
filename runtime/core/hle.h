@@ -23,6 +23,7 @@ int rt_hle_resolve(const hle_import_t *imports, uint32_t count);
 int rt_hle_resolve_all(void);                 /* usa recomp_imports / HLE_COUNT gerados */
 void rt_hle_call(CPU *c, uint32_t index);
 const char *rt_hle_current_name(void);        /* "dll!name" do handler em execução */
+int rt_hle_is_unresolved(uint32_t index);      /* 1 se o import ficou sem handler */
 
 /* Chama código do guest (callback) com a ABI Win64; devolve rax. */
 uint64_t rt_call_guest(CPU *c, uint64_t fn, int nargs, const uint64_t *args);

@@ -1,0 +1,154 @@
+#define _GNU_SOURCE
+#include "hle_all.h"
+#include "t.h"
+#include <stdlib.h>
+
+static uint32_t idx(const char *dll, const char *n)
+{
+    for (uint32_t i = 0; i < HLE_COUNT; i++)
+        if (!strcasecmp(recomp_imports[i].dll, dll) && !strcmp(recomp_imports[i].name, n)) return i;
+    fprintf(stderr, "no import %s!%s\n", dll, n); abort();
+}
+static uint64_t callv(CPU *c, const char *dll, const char *n, int nargs, const uint64_t *a)
+{
+    return rt_call_guest(c, HLE_SENTINEL(idx(dll, n)), nargs, a);
+}
+#define CALL(dll, name, ...) ({ uint64_t _a[] = { 0, ##__VA_ARGS__ }; callv(c, dll, name, (int)(sizeof _a / 8) - 1, _a + 1); })
+#define P(x) ((uint64_t)(uintptr_t)(x))
+#define RT "api-ms-win-crt-runtime-l1-1-0.dll"
+
+static CPU *cpu(void) { return &(rt_self() ? rt_self() : rt_thread_init_current(1 << 20))->cpu; }
+
+static char order[16]; static int norder;
+static void L_a(CPU *c) { order[norder++] = 'a'; c->rax = 0; c->rsp += 8; }
+static void L_b(CPU *c) { order[norder++] = 'b'; c->rax = 0; c->rsp += 8; }
+static void L_fail(CPU *c) { order[norder++] = 'f'; c->rax = 9; c->rsp += 8; }
+static void L_cmp(CPU *c) { int32_t x = (int32_t)rd32(c->rcx), y = (int32_t)rd32(c->rdx); c->rax = (uint32_t)(x < y ? -1 : x > y); c->rsp += 8; }
+const recomp_entry_t recomp_dispatch_table[] = {
+    { 0x140001000ull, L_a }, { 0x140001010ull, L_b }, { 0x140001020ull, L_fail }, { 0x140001030ull, L_cmp } };
+const uint32_t recomp_dispatch_count = 4;
+
+static void initterm_calls_in_order_skips_null(void)
+{
+    CPU *c = cpu(); uint64_t tab[] = { 0x140001010ull, 0, 0x140001000ull, 0x140001010ull };
+    norder = 0;
+    CALL(RT, "_initterm", P(tab), P(tab + 4));
+    CHECK(norder == 3 && !memcmp(order, "bab", 3));
+}
+
+static void initterm_e_stops_on_error(void)
+{
+    CPU *c = cpu(); uint64_t tab[] = { 0x140001000ull, 0x140001020ull, 0x140001010ull };
+    norder = 0;
+    CHECK(CALL(RT, "_initterm_e", P(tab), P(tab + 3)) == 9);
+    CHECK(norder == 2 && !memcmp(order, "af", 2));
+}
+
+static void argv_is_game_exe(void)
+{
+    CPU *c = cpu();
+    CHECK(CALL(RT, "_configure_narrow_argv", 2) == 0);
+    int32_t *argc = (int32_t *)(uintptr_t)CALL(RT, "__p___argc");
+    char ***argv = (char ***)(uintptr_t)CALL(RT, "__p___argv");
+    CHECK(*argc == 1 && !strcmp((*argv)[0], "C:\\DMC3\\dmc3.exe") && (*argv)[1] == NULL);
+    CHECK(!strcmp((const char *)(uintptr_t)CALL(RT, "_get_narrow_winmain_command_line"), ""));
+}
+
+static void bstr_layout(void)
+{
+    CPU *c = cpu(); uint16_t w[] = { 'a', 'b', 'c', 0 };
+    uint64_t b = CALL("OLEAUT32.dll", "#2", P(w));
+    CHECK(b && rd32(b - 4) == 6 && !memcmp((void *)(uintptr_t)b, w, 8));
+    CALL("OLEAUT32.dll", "#6", b);
+}
+
+static void fmod_create_returns_unique_handles(void)
+{
+    CPU *c = cpu(); uint64_t studio = 0, sys = 0, s1 = 0, s2 = 0, ud = 1;
+    CHECK(CALL("fmodstudio64.dll", "FMOD_Studio_System_Create", P(&studio), 0x11000) == 0 && studio);
+    CHECK(CALL("fmodstudio64.dll", "FMOD_Studio_System_GetLowLevelSystem", studio, P(&sys)) == 0 && sys);
+    CHECK(CALL("fmod64.dll", "FMOD_System_CreateSound", sys, P("x.wav"), 0, 0, P(&s1)) == 0);
+    CHECK(CALL("fmod64.dll", "FMOD_System_CreateStream", sys, P("y.ogg"), 0, 0, P(&s2)) == 0);
+    CHECK(s1 && s2 && s1 != s2 && s1 != sys);
+    CHECK(CALL("fmod64.dll", "FMOD_Sound_SetUserData", s1, 0x1234) == 0);
+    CHECK(CALL("fmod64.dll", "FMOD_Sound_GetUserData", s1, P(&ud)) == 0 && ud == 0x1234);
+    uint32_t st = 9;
+    CHECK(CALL("fmod64.dll", "FMOD_Sound_GetOpenState", s1, P(&st), 0, 0, 0) == 0 && st == 0);
+}
+
+static void mf_source_reader_unsupported(void)
+{
+    CPU *c = cpu(); uint64_t r = 0xdead;
+    CHECK(CALL("MFPlat.DLL", "MFStartup", 0x20070, 0) == 0);
+    CHECK((uint32_t)CALL("MFReadWrite.dll", "MFCreateSourceReaderFromURL", P(u"movie.wmv"), 0, P(&r)) == 0xC00D36C4u);
+    CHECK(r == 0);
+}
+
+static void shgetfolderpath_save(void)
+{
+    CPU *c = cpu(); uint16_t out[260];
+    CHECK(CALL("SHELL32.dll", "SHGetFolderPathW", 0, 0x1C, 0, 0, P(out)) == 0);
+    char *s = rt_u16_to_utf8(P(out), -1);
+    CHECK(s && !strcmp(s, "C:\\DMC3\\save"));
+    free(s);
+}
+
+static void vsprintf_formats_guest_va_list(void)
+{
+    CPU *c = cpu(); char out[128]; double d = 2.5; uint64_t dv; memcpy(&dv, &d, 8);
+    uint64_t va[] = { (uint64_t)(uint32_t)-7, P("dante"), 0x1234567890ull, dv, 'Z', 0x140001000ull };
+    int64_t n = (int64_t)CALL("api-ms-win-crt-stdio-l1-1-0.dll", "__stdio_common_vsprintf", 0, P(out), 128,
+                              P("%d|%-6s|%I64x|%.2f|%c|%p|%%"), 0, P(va));
+    CHECK(!strcmp(out, "-7|dante |1234567890|2.50|Z|0000000140001000|%"));
+    CHECK(n == (int64_t)strlen(out));
+    /* truncamento: padrão (bit 1) devolve o tamanho inteiro; legado devolve -1 */
+    CHECK(CALL("api-ms-win-crt-stdio-l1-1-0.dll", "__stdio_common_vsprintf", 1, P(out), 4, P("%s"), 0, P(va + 1)) == 5 && !strcmp(out, "dan"));
+    CHECK((int32_t)CALL("api-ms-win-crt-stdio-l1-1-0.dll", "__stdio_common_vsprintf", 0, P(out), 4, P("%s"), 0, P(va + 1)) == -1);
+    uint16_t w[64]; uint64_t wa[] = { P(u"vergil"), 3 };
+    CALL("api-ms-win-crt-stdio-l1-1-0.dll", "__stdio_common_vswprintf", 4, P(w), 64, P(u"%s=%d"), 0, P(wa));
+    char *ws = rt_u16_to_utf8(P(w), -1);
+    CHECK(ws && !strcmp(ws, "vergil=3"));
+    free(ws);
+}
+
+static void qsort_calls_guest_comparator(void)
+{
+    CPU *c = cpu(); int32_t v[] = { 5, -1, 9, 0, 3, 3 }, key = 9;
+    CALL("api-ms-win-crt-utility-l1-1-0.dll", "qsort", P(v), 6, 4, 0x140001030ull);
+    CHECK(v[0] == -1 && v[1] == 0 && v[2] == 3 && v[3] == 3 && v[4] == 5 && v[5] == 9);
+    CHECK(CALL("api-ms-win-crt-utility-l1-1-0.dll", "bsearch", P(&key), P(v), 6, 4, 0x140001030ull) == P(&v[5]));
+    key = 4;
+    CHECK(CALL("api-ms-win-crt-utility-l1-1-0.dll", "bsearch", P(&key), P(v), 6, 4, 0x140001030ull) == 0);
+}
+
+static void math_uses_xmm(void)
+{
+    CPU *c = cpu();
+    memset(c->xmm, 0, sizeof c->xmm);
+    c->xmm[0].f64[0] = 2.0; c->xmm[1].f64[0] = 10.0;
+    CALL("api-ms-win-crt-math-l1-1-0.dll", "pow");
+    CHECK(c->xmm[0].f64[0] == 1024.0);
+    c->xmm[0].f32[0] = 16.0f;
+    CALL("api-ms-win-crt-math-l1-1-0.dll", "sqrtf");
+    CHECK(c->xmm[0].f32[0] == 4.0f);
+}
+
+int main(void)
+{
+    setvbuf(stdout, NULL, _IONBF, 0);
+    setenv("DMC3_SAVE_DIR", "/tmp", 1);
+    rt_register_all();
+    int missing = rt_hle_resolve_all();
+    RUN(initterm_calls_in_order_skips_null);
+    RUN(initterm_e_stops_on_error);
+    RUN(argv_is_game_exe);
+    RUN(bstr_layout);
+    RUN(fmod_create_returns_unique_handles);
+    RUN(mf_source_reader_unsupported);
+    RUN(shgetfolderpath_save);
+    RUN(vsprintf_formats_guest_va_list);
+    RUN(qsort_calls_guest_comparator);
+    RUN(math_uses_xmm);
+    printf("unresolved imports: %d\n", missing);
+    DONE();
+}
