@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(dmc3_runtime C)
+project(dmc3_runtime C CXX)
 option(RT_ASAN "compila runtime e testes com AddressSanitizer" OFF)
 if(RT_ASAN)
   add_compile_options(-fsanitize=address -fno-omit-frame-pointer)
@@ -43,3 +43,30 @@ rt_test(support)
 rt_test(kernel32)
 target_include_directories(rt PUBLIC hle)
 rt_test(crt "${LIFT_GEN}/recomp_imports.c")
+
+# --- Ponte COM (guest Win64 -> DXVK native) e janela SDL3 -------------------------------
+set(DXVK_INC "${REPO}/third_party/dxvk/include/native")
+set(BRIDGE_GEN "${REPO}/build/bridge")
+add_custom_command(OUTPUT "${BRIDGE_GEN}/com_bridge.c" "${BRIDGE_GEN}/com_bridge_host.cpp" "${BRIDGE_GEN}/com_bridge.h"
+  COMMAND python3 -I "${REPO}/tools/gen_com_bridge.py" "${BRIDGE_GEN}" > "${BRIDGE_GEN}.log"
+  DEPENDS "${REPO}/tools/gen_com_bridge.py")
+# rt_bridge: proxies e tradução de argumentos, sem depender do DXVK nem do SDL (testável sozinha).
+add_library(rt_bridge STATIC gfx/bridge.c gfx/bridge_conv.cpp "${BRIDGE_GEN}/com_bridge.c" "${BRIDGE_GEN}/com_bridge_host.cpp")
+target_include_directories(rt_bridge PUBLIC gfx "${BRIDGE_GEN}")
+target_include_directories(rt_bridge PRIVATE "${DXVK_INC}/windows" "${DXVK_INC}/directx" "${DXVK_INC}")
+set_source_files_properties("${BRIDGE_GEN}/com_bridge.c" "${BRIDGE_GEN}/com_bridge_host.cpp" PROPERTIES COMPILE_OPTIONS "-w")
+set_property(TARGET rt_bridge PROPERTY CXX_STANDARD 17)
+target_link_libraries(rt_bridge PUBLIC rt)
+add_executable(test_bridge tests/test_bridge.c)
+target_link_libraries(test_bridge rt_bridge)
+add_test(NAME rt_bridge COMMAND test_bridge)
+
+# rt_gfx: entradas do d3d11/dxgi e USER32 sobre SDL3; precisa de build/host/prefix (tools/build-dxvk-host.sh).
+set(GFX_PREFIX "${REPO}/build/host/prefix" CACHE PATH "SDL3 + DXVK native")
+if(EXISTS "${GFX_PREFIX}/lib/libSDL3.so" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/gfx/user32_sdl.c")
+  add_library(rt_gfx STATIC gfx/d3d11_entry.c gfx/user32_sdl.c gfx/register_gfx.c)
+  target_include_directories(rt_gfx PUBLIC "${GFX_PREFIX}/include")
+  target_link_directories(rt_gfx PUBLIC "${GFX_PREFIX}/lib")
+  target_link_libraries(rt_gfx PUBLIC rt_bridge dxvk_d3d11 dxvk_dxgi SDL3)
+endif()
+

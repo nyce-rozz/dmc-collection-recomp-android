@@ -157,6 +157,13 @@ def ret_kind(ret, ifaces, enums, alias):
     raise Unsupported('return type ' + ret)
 
 
+IDX = {}
+
+
+def IREF(name):
+    return f'&br_ifaces[{IDX[name]}]' if name in IDX else f'br_iface_by_name("{name}")'
+
+
 def gen_method(I, ret, M, params, ifaces, enums, alias, divergent, mid):
     if (I, M) in SKIP: raise Unsupported('interface array out with a singular name')
     decl = [split_decl(p) for p in params]
@@ -195,10 +202,10 @@ def gen_method(I, ret, M, params, ifaces, enums, alias, divergent, mid):
                 cnt = f'(uint32_t)raw[{j}]' if not names[j].startswith('p') else f'(raw[{j}] ? rd32(raw[{j}]) : 0)'
                 c += [f'    uint32_t n{i} = {cnt};', f'    if (n{i} > 128) rt_fatal("bridge", "{I}::{M} count %u", n{i});',
                       f'    void *o{i}[128] = {{0}};', f'    a[{i}] = raw[{i}] ? (uint64_t)(uintptr_t)o{i} : 0;']
-                post.append(f'    if (raw[{i}]) for (uint32_t k = 0; k < n{i}; k++) wr64(raw[{i}] + 8 * k, br_wrap(o{i}[k], br_iface_by_name("{k[1]}")));')
+                post.append(f'    if (raw[{i}]) for (uint32_t k = 0; k < n{i}; k++) wr64(raw[{i}] + 8 * k, br_wrap(o{i}[k], {IREF(k[1])}));')
             else:
                 c += [f'    void *o{i} = 0;', f'    a[{i}] = raw[{i}] ? (uint64_t)(uintptr_t)&o{i} : 0;']
-                post.append(f'    if (raw[{i}]) wr64(raw[{i}], br_wrap(o{i}, br_iface_by_name("{k[1]}")));')
+                post.append(f'    if (raw[{i}]) wr64(raw[{i}], br_wrap(o{i}, {IREF(k[1])}));')
         elif k[0] == 'iface_in_array':
             j = count_for(i)
             if j is None: raise Unsupported('interface array without a count')
@@ -223,6 +230,7 @@ def gen_method(I, ret, M, params, ifaces, enums, alias, divergent, mid):
         c.append('    r = (uint32_t)r;')
     c += post
     if (I, M) in HOOKS: c.append(f'    {HOOKS[(I, M)]}((uint32_t)r);')
+    if M == 'Release' and len(params) == 1: c.append('    br_after_release(raw[0], (uint32_t)r);')
     if rk == 'float':
         c.append('    float rf; uint32_t ru = (uint32_t)r; memcpy(&rf, &ru, 4); HLE_RET_F(c, rf);')
     else:
@@ -264,6 +272,8 @@ def main():
     cs, hs, tables, unsupported, names = [], [], [], [], []
     mid = 0
     for I in order:
+        if I in iids: IDX[I] = len(IDX)
+    for I in order:
         if I not in iids: print(f'SKIP {I} (no IID)'); continue
         fns = []
         for ret, M, params in ifaces[I]:
@@ -287,7 +297,8 @@ def main():
            'void br_init(void);', 'const BrIface *br_iface_by_iid(const void *iid);', 'const BrIface *br_iface_by_name(const char *name);',
            'uint64_t br_wrap(void *host, const BrIface *i);', 'void *br_unwrap(uint64_t proxy);',
            'uint64_t br_wrap_riid(const void *riid, void *host);', 'float br_stack_float(CPU *c, int n);',
-           'void *br_wstr_in(uint64_t guest_utf16);', 'void br_after_present(uint32_t hr);']
+           'void *br_wstr_in(uint64_t guest_utf16);', 'void br_after_present(uint32_t hr);',
+           'void br_after_release(uint64_t proxy, uint32_t refs);']
     open(os.path.join(out, 'com_bridge.h'), 'w').write('\n'.join(hdr) + '\n')
     c = ['/* Gerado por tools/gen_com_bridge.py a partir dos headers do DXVK. Não editar. */',
          '#include <stdlib.h>', '#include <string.h>', '#include "rt.h"', '#include "com_bridge.h"', '']
