@@ -76,6 +76,16 @@ static void fmod_create_returns_unique_handles(void)
     CHECK(CALL("fmod64.dll", "FMOD_Sound_GetOpenState", s1, P(&st), 0, 0, 0) == 0 && st == 0);
 }
 
+static void steam_interfaces_are_fake_objects(void)
+{
+    CPU *c = cpu();
+    uint64_t o = CALL("steam_api64.dll", "SteamInternal_FindOrCreateUserInterface", 1, P("SteamController008"));
+    CHECK(o && rd64(o) && rd64(rd64(o)));                        /* objeto -> vtable -> vfunc 0 */
+    uint64_t self = o; c->rax = 9;
+    rt_call_guest(c, rd64(rd64(o) + 8 * 3), 1, &self);
+    CHECK(c->rax == 0);
+}
+
 static void mf_source_reader_unsupported(void)
 {
     CPU *c = cpu(); uint64_t r = 0xdead;
@@ -144,6 +154,7 @@ int main(void)
     RUN(argv_is_game_exe);
     RUN(bstr_layout);
     RUN(fmod_create_returns_unique_handles);
+    RUN(steam_interfaces_are_fake_objects);
     RUN(mf_source_reader_unsupported);
     RUN(shgetfolderpath_save);
     RUN(vsprintf_formats_guest_va_list);

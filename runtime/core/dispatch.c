@@ -20,6 +20,19 @@ static void (*lookup(uint64_t va))(CPU *)
     return NULL;
 }
 
+typedef struct { RtThunkFn fn; void *ctx; } Thunk;
+static Thunk g_thunks[RT_THUNK_MAX];
+static uint32_t g_nthunks;
+
+uint64_t rt_thunk_new(RtThunkFn fn, void *ctx)
+{
+    uint32_t i = __atomic_fetch_add(&g_nthunks, 1, __ATOMIC_RELAXED);
+    if (i >= RT_THUNK_MAX) rt_fatal("thunk", "out of thunks");
+    g_thunks[i].ctx = ctx;
+    __atomic_store_n(&g_thunks[i].fn, fn, __ATOMIC_RELEASE);
+    return RT_THUNK_BASE + 8ull * i;
+}
+
 void dispatch(CPU *c, uint64_t va)
 {
     void (*fn)(CPU *) = lookup(va);
@@ -27,6 +40,11 @@ void dispatch(CPU *c, uint64_t va)
     if (va >= HLE_BASE && va < HLE_BASE + (uint64_t)HLE_COUNT * HLE_STRIDE && (va - HLE_BASE) % HLE_STRIDE == 0) {
         rt_hle_call(c, (uint32_t)((va - HLE_BASE) / HLE_STRIDE));
         return;
+    }
+    if (va >= RT_THUNK_BASE && va < RT_THUNK_BASE + 8ull * RT_THUNK_MAX && !(va & 7)) {
+        Thunk *t = &g_thunks[(va - RT_THUNK_BASE) / 8];
+        RtThunkFn fn = __atomic_load_n(&t->fn, __ATOMIC_ACQUIRE);
+        if (fn) { fn(c, t->ctx); c->rsp += 8; return; }
     }
     if (rt_dispatch_host(c, va)) return;
     rt_fatal("dispatch", "miss 0x%llx from rip 0x%llx", (unsigned long long)va, (unsigned long long)c->rip);

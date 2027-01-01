@@ -18,8 +18,9 @@ static void h_SteamAPI_Shutdown(CPU *c) { (void)c; }
 static void h_SteamAPI_GetHSteamUser(CPU *c) { RET(1); }
 static void h_SteamInternal_FindOrCreateUserInterface(CPU *c)
 {
-    fprintf(stderr, "steam: FindOrCreateUserInterface(%s) -> NULL\n", ARG(1) ? CS(ARG(1)) : "(null)");
-    RET(0);
+    const char *v = ARG(1) ? CS(ARG(1)) : "(null)";
+    fprintf(stderr, "steam: FindOrCreateUserInterface(%s) -> fake object\n", v);
+    RET(rt_fake_object(v, 128));
 }
 /* { void (*init)(ctx*); uintptr_t counter; ctx } : chama init (código do guest) na primeira vez */
 static void h_SteamInternal_ContextInit(CPU *c)

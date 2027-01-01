@@ -60,7 +60,7 @@ int rt_load_image(const char *path, uint64_t preferred_base, RtImage *out)
     const uint8_t *opt = file + pe + 24;
     if (u16(opt) != 0x20B) { free(file); return bad(path, "not PE32+"); }
     uint64_t pref = u64(opt + OPT_IMAGEBASE);
-    uint32_t size = u32(opt + OPT_SIZEIMAGE), hdrs = u32(opt + OPT_SIZEHDRS);
+    uint32_t size = u32(opt + OPT_SIZEIMAGE), hdrs = u32(opt + OPT_SIZEHDRS), entry = u32(opt + OPT_ENTRY);
     if (!preferred_base) preferred_base = pref;
 
     void *m = mmap((void *)(uintptr_t)preferred_base, size, PROT_READ | PROT_WRITE,
@@ -85,7 +85,7 @@ int rt_load_image(const char *path, uint64_t preferred_base, RtImage *out)
     out->base = (uint64_t)(uintptr_t)img;
     out->size = size;
     out->delta = (int64_t)(out->base - pref);
-    out->entry = out->base + u32(opt + OPT_ENTRY);
+    out->entry = out->base + entry;
 
     uint32_t rrva, rsz;
     if (out->delta && dir(out->base, DIR_RELOC, &rrva, &rsz)) {

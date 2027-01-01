@@ -25,6 +25,15 @@ void rt_hle_call(CPU *c, uint32_t index);
 const char *rt_hle_current_name(void);        /* "dll!name" do handler em execução */
 int rt_hle_is_unresolved(uint32_t index);      /* 1 se o import ficou sem handler */
 
+/* Thunks: endereços de guest (faixa RT_THUNK_BASE) que o dispatch leva a uma função do host com contexto.
+ * Semântica de import: o handler não tira o endereço de retorno; o dispatch faz o "ret". */
+#define RT_THUNK_BASE  0xE6000000ull
+#define RT_THUNK_MAX   65536u
+typedef void (*RtThunkFn)(CPU *c, void *ctx);
+uint64_t rt_thunk_new(RtThunkFn fn, void *ctx);
+/* Objeto COM/C++ falso: vtable de n entradas, cada uma um thunk que registra "<name> vfunc i" e devolve 0. */
+uint64_t rt_fake_object(const char *name, int nslots);
+
 /* Chama código do guest (callback) com a ABI Win64; devolve rax. */
 uint64_t rt_call_guest(CPU *c, uint64_t fn, int nargs, const uint64_t *args);
 /* Gancho para ponteiros de função do host (M1b). Devolve 1 se tratou. */

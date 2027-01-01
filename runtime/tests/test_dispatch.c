@@ -76,6 +76,28 @@ static void stop_exits_with_code(void)
     CHECK(strstr(out, "STOP d3d11!D3D11CreateDeviceAndSwapChain") != NULL);
 }
 
+static int thunk_hits; static void *thunk_ctx;
+static void t_fn(CPU *c, void *ctx) { thunk_hits++; thunk_ctx = ctx; HLE_RET(c, HLE_ARG(c, 1) * 2); }
+static void thunk_routes_with_context(void)
+{
+    CPU *c = cpu(); int tag; uint64_t sp = c->rsp;
+    uint64_t t = rt_thunk_new(t_fn, &tag);
+    CHECK(t >= RT_THUNK_BASE && t < RT_THUNK_BASE + 8ull * RT_THUNK_MAX);
+    uint64_t a[2] = { 0, 21 };
+    CHECK(rt_call_guest(c, t, 2, a) == 42 && thunk_hits == 1 && thunk_ctx == &tag && c->rsp == sp);
+}
+static void fake_object_vfuncs_return_zero(void)
+{
+    CPU *c = cpu();
+    uint64_t o = rt_fake_object("ISteamController", 64);
+    CHECK(o && rd64(o));
+    uint64_t self = o;
+    c->rax = 7;
+    rt_call_guest(c, rd64(rd64(o) + 8 * 5), 1, &self);          /* o->vtbl[5](o) */
+    CHECK(c->rax == 0);
+    CHECK(rt_fake_object("ISteamController", 64) != o);
+}
+
 int main(void)
 {
     rt_hle_register("kernel32.DLL", "Six", h_six);
@@ -87,5 +109,7 @@ int main(void)
     RUN(unimplemented_import_is_fatal);
     RUN(call_guest_alignment_and_stack_args);
     RUN(stop_exits_with_code);
+    RUN(thunk_routes_with_context);
+    RUN(fake_object_vfuncs_return_zero);
     DONE();
 }
