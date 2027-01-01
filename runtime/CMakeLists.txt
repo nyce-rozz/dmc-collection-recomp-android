@@ -70,3 +70,11 @@ if(EXISTS "${GFX_PREFIX}/lib/libSDL3.so" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}
   target_link_libraries(rt_gfx PUBLIC rt_bridge dxvk_d3d11 dxvk_dxgi SDL3)
 endif()
 
+if(TARGET rt_gfx)
+  set_target_properties(rt_gfx PROPERTIES INTERFACE_LINK_OPTIONS "-Wl,-rpath,${GFX_PREFIX}/lib")
+  add_executable(test_user32_sdl tests/test_user32_sdl.c "${LIFT_GEN}/recomp_imports.c")
+  # rt_register_gfx é referência fraca em rt: sem whole-archive o membro não entra no link.
+  target_link_libraries(test_user32_sdl "$<LINK_LIBRARY:WHOLE_ARCHIVE,rt_gfx>")
+  add_test(NAME rt_user32_sdl COMMAND test_user32_sdl)
+  set_tests_properties(rt_user32_sdl PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json")
+endif()
