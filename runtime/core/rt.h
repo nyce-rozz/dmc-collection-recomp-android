@@ -73,4 +73,22 @@ size_t rt_utf8_to_u16(const char *s, uint64_t guest_dst, size_t cap_units); /* u
 #define RT_GAME_PREFIX "C:\\DMC3"
 char *rt_path_to_host(const char *win_path); /* malloc; NULL fora de C:\DMC3 */
 
+/* ---- objetos esperáveis (eventos e threads) ---- */
+typedef struct RtWaitable RtWaitable;
+RtWaitable *rt_waitable_new(int manual_reset, int initial);
+void rt_waitable_set(RtWaitable *w);
+void rt_waitable_reset(RtWaitable *w);
+int rt_waitable_wait(RtWaitable *w, uint32_t ms);   /* 0 sinalizado, 1 timeout */
+void rt_waitable_free(RtWaitable *w);
+
+/* ---- threads do guest ---- */
+typedef struct {
+    RtWaitable *done;       /* manual-reset, sinalizado quando a thread termina */
+    uint32_t tid;
+    uint64_t exit_code;
+} RtGuestThread;
+/* Chamado em cada thread nova do guest antes do código dela (TLS, callbacks DLL_THREAD_ATTACH). */
+extern void (*rt_on_thread_start)(RtThread *t);
+RtGuestThread *rt_thread_spawn(uint64_t start, uint64_t param, uint64_t stack_size);
+
 #endif
