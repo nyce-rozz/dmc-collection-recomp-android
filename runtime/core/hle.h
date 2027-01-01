@@ -33,6 +33,8 @@ typedef void (*RtThunkFn)(CPU *c, void *ctx);
 uint64_t rt_thunk_new(RtThunkFn fn, void *ctx);
 /* Objeto COM/C++ falso: vtable de n entradas, cada uma um thunk que registra "<name> vfunc i" e devolve 0. */
 uint64_t rt_fake_object(const char *name, int nslots);
+/* Faz a vfunc `index` de todos os objetos falsos com esse nome devolver `value`. */
+void rt_fake_set_return(const char *name, int index, uint64_t value);
 
 /* Chama código do guest (callback) com a ABI Win64; devolve rax. */
 uint64_t rt_call_guest(CPU *c, uint64_t fn, int nargs, const uint64_t *args);

@@ -1,0 +1,15 @@
+generate64: plausible_code aceita thunks "instr; jmp/ret" (destrutores atexit do MSVC), antes rejeitados pelo int3 que vem depois.
+diff -ruN a/tools/lift/generate64.py b/tools/lift/generate64.py
+--- a/tools/lift/generate64.py	2027-01-01 04:22:57.598326288 +0000
++++ b/tools/lift/generate64.py	2027-01-01 04:22:57.608831591 +0000
+@@ -241,6 +241,10 @@
+         n += 1
+         if n >= 3:
+             return True
++        # A tail thunk ends early: `lea rcx, obj; jmp dtor` is how MSVC emits
++        # the atexit destructors of static objects, and int3 padding follows.
++        if n >= 2 and ins.mnemonic in ('jmp', 'ret'):
++            return True
+     return False
+ 
+ 

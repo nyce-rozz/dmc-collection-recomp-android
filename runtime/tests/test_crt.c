@@ -86,6 +86,14 @@ static void steam_interfaces_are_fake_objects(void)
     CHECK(c->rax == 0);
 }
 
+static void steam_user_is_logged_on(void)
+{
+    CPU *c = cpu();
+    uint64_t u = CALL("steam_api64.dll", "SteamInternal_FindOrCreateUserInterface", 1, P("SteamUser023"));
+    uint64_t self = u;
+    CHECK(rt_call_guest(c, rd64(rd64(u) + 8 * 1), 1, &self) == 1);   /* BLoggedOn */
+}
+
 static void mf_source_reader_unsupported(void)
 {
     CPU *c = cpu(); uint64_t r = 0xdead;
@@ -155,6 +163,7 @@ int main(void)
     RUN(bstr_layout);
     RUN(fmod_create_returns_unique_handles);
     RUN(steam_interfaces_are_fake_objects);
+    RUN(steam_user_is_logged_on);
     RUN(mf_source_reader_unsupported);
     RUN(shgetfolderpath_save);
     RUN(vsprintf_formats_guest_va_list);
