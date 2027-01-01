@@ -95,6 +95,13 @@ static void steam_user_is_logged_on(void)
     uint64_t sc = CALL("steam_api64.dll", "SteamInternal_FindOrCreateUserInterface", 1, P("SteamController008"));
     self = sc;
     CHECK(rt_call_guest(c, rd64(rd64(sc)), 1, &self) == 1);          /* ISteamController::Init */
+    uint64_t ap = CALL("steam_api64.dll", "SteamInternal_FindOrCreateUserInterface", 1, P("STEAMAPPS_INTERFACE_VERSION009"));
+    self = ap;
+    uint64_t lang = rt_call_guest(c, rd64(rd64(ap) + 8 * 4), 1, &self);  /* GetCurrentGameLanguage */
+    CHECK(lang && !strcmp((const char *)(uintptr_t)lang, "english"));
+    uint64_t langs = rt_call_guest(c, rd64(rd64(ap) + 8 * 5), 1, &self);
+    CHECK(langs && strstr((const char *)(uintptr_t)langs, "english"));
+    CHECK(rt_call_guest(c, rd64(rd64(ap)), 1, &self) == 1);           /* BIsSubscribed */
 }
 
 static void mf_source_reader_unsupported(void)

@@ -22,6 +22,14 @@ static void h_SteamInternal_FindOrCreateUserInterface(CPU *c)
     fprintf(stderr, "steam: FindOrCreateUserInterface(%s) -> fake object\n", v);
     if (!strncmp(v, "SteamUser", 9)) rt_fake_set_return(v, 1, 1);   /* ISteamUser::BLoggedOn: logado (offline) */
     if (!strncmp(v, "SteamController", 15)) rt_fake_set_return(v, 0, 1);   /* ISteamController::Init: o jogo sai se falhar */
+    if (!strncmp(v, "STEAMAPPS_INTERFACE_VERSION", 27)) {                /* ISteamApps (009) */
+        static char lang[32];
+        snprintf(lang, sizeof lang, "%s", getenv("DMC3_LANGUAGE") ? getenv("DMC3_LANGUAGE") : "english");
+        rt_fake_set_return(v, 0, 1);                                     /* BIsSubscribed */
+        rt_fake_set_return(v, 4, PTR(lang));                             /* GetCurrentGameLanguage */
+        rt_fake_set_return(v, 5, PTR(lang));                             /* GetAvailableGameLanguages */
+        rt_fake_set_return(v, 6, 1);                                     /* BIsSubscribedApp */
+    }
     RET(rt_fake_object(v, 128));
 }
 /* { void (*init)(ctx*); uintptr_t counter; ctx } : chama init (código do guest) na primeira vez */
